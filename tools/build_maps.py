@@ -1,18 +1,19 @@
-"""Lay out the two big walkable maps from the cut-out sprites.
+"""Lay out the big walkable maps from the cut-out sprites.
 
-usage: python tools/build_maps.py [preview folder]
+usage: python tools/build_maps.py [preview folder [map ...]]
 
 Writes src/data/<map>.json (scenery, towns, quests, bridges) and public/assets/<map>/land.webp, a stack of
-smooth grey fields (water, light sand, dark sand, road, snow). The shader cuts each field at one half, which
+smooth grey fields (water, light sand, dark sand, road, snow, lava). The shader cuts each field at one half, which
 keeps the edges sharp at every zoom. Sprite sizes come from tools/sprites.json. All units are map pixels.
 """
-import json, math, os, sys
+import json, math, os, re, sys
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SIZE = json.load(open(f'{ROOT}/tools/sprites.json'))
+LAYERS = ('water', 'light', 'dark', 'road', 'snow', 'lava')
 Q = 4  # one field texel covers 4x4 map pixels
 
 
@@ -27,12 +28,24 @@ def spline(pts, step=6):
     return np.vstack([*out, p[-1:]])
 
 
+def tinted(im, hue, sat, light, leaves):
+    """The same colour change the sprite shader makes, for the preview."""
+    a = np.asarray(im).astype(float); c, t = a[..., :3] / 255, math.radians(hue)
+    grey = c.mean(2, keepdims=True)
+    k = np.ones(3) / math.sqrt(3)
+    turned = c * math.cos(t) + np.cross(np.broadcast_to(k, c.shape), c) * math.sin(t) + k * (c @ k)[..., None] * (1 - math.cos(t))
+    m = np.clip((c[..., 1:2] - c[..., :1] + .02) / .08, 0, 1) if leaves else 1  # tree trunks keep their colour
+    a[..., :3] = np.clip(c + ((grey + (turned - grey) * sat) * light - c) * m, 0, 1) * 255
+    return Image.fromarray(a.astype(np.uint8))
+
+
 class Map:
     def __init__(self, name, w, h, seed):
         self.name, self.w, self.h = name, w, h
         self.rng = np.random.default_rng(seed)
         self.items, self.keep, self.bridges = [], [], []
-        self.f = {k: np.zeros((h // Q, w // Q), np.float32) for k in ('water', 'light', 'dark', 'road', 'snow')}
+        self.f = {k: np.zeros((h // Q, w // Q), np.float32) for k in LAYERS}
+        self.tints = {}  # sprite name pattern -> hue turn in degrees, saturation and brightness factors
 
     # --- ground ---
     def noise(self, scale):
@@ -55,12 +68,14 @@ class Map:
     def at(self, key, x, y):
         return self.f[key][min(self.h // Q - 1, max(0, int(y / Q))), min(self.w // Q - 1, max(0, int(x / Q)))]
 
+    def wet(self, x, y): return max(self.at('water', x, y), self.at('lava', x, y))
+
     def roads(self, routes, width=46):
         """Draw the roads and put a bridge wherever one crosses a river."""
         self.lines = [spline(r) for r in routes]
         for c in self.lines:
             self.line('road', c, width)
-            wet = [self.at('water', *p) > .3 for p in c] + [False]
+            wet = [self.wet(*p) > .3 for p in c] + [False]
             start = None
             for i, w in enumerate(wet):
                 if w and start is None: start = i
@@ -73,9 +88,21 @@ class Map:
         self.track = np.vstack(self.lines)
 
     # --- scenery ---
-    def put(self, tex, cx, base, s=1., flip=False, kind='prop', lift=0):
+    def put(self, tex, cx, base, s=1., flip=False, kind='prop', lift=0, tint=None):
         w, h = SIZE[tex][:2]
-        self.items.append(dict(tex=tex, x=round(cx - w * s / 2), base=round(base), w=round(w * s), h=round(h * s), kind=kind, lift=lift, flip=int(flip)))
+        o = dict(tex=tex, x=round(cx - w * s / 2), base=round(base), w=round(w * s), h=round(h * s), kind=kind, lift=lift, flip=int(flip))
+        t = tint or next((v for k, v in self.tints.items() if re.search(k, tex)), None)
+        if t: o['tint'] = [*t, int(bool(re.search('tree|forest|wood|bush|grove|pines', tex)))]
+        self.items.append(o)
+
+    def check(self, spots):
+        """Warn about hand-placed scenery that stands on a road or hides a monster."""
+        for o in self.items:
+            if o['kind'] != 'prop': continue
+            x0, x1, b, h, t = o['x'] + o['w'] * .1, o['x'] + o['w'] * .9, o['base'], o['h'], self.track
+            on = (t[:, 0] > x0 - 20) & (t[:, 0] < x1 + 20) & (t[:, 1] > b - h * .8) & (t[:, 1] < b + 24)
+            hid = [i + 1 for i, (x, y) in enumerate(spots) if x0 - 110 < x < x1 + 110 and b - h * .9 < y < b + 130]
+            if on.any() or hid: print('  ', self.name, o['tex'], o['x'] + o['w'] // 2, b, 'road' if on.any() else '', hid or '')
 
     def clear(self, x, y, r):
         self.keep.append((x, y, r))
@@ -85,7 +112,7 @@ class Map:
         x0, x1, y0, y1 = cx - w / 2, cx + w / 2, base - h * .42, base
         if x0 < 20 or x1 > self.w - 20 or base - h < 0 or y1 > self.h - 30: return False
         for u in np.linspace(x0 - 30, x1 + 30, 7):
-            if max(self.at('water', u, v) for v in (y0 - 20, base - 10, base + 30)) > .15: return False
+            if max(self.wet(u, v) for v in (y0 - 20, base - 10, base + 30)) > .15: return False
         # stay off the road and do not hide it either
         t = self.track
         if ((t[:, 0] > x0 - 34) & (t[:, 0] < x1 + 34) & (t[:, 1] > base - h * .72) & (t[:, 1] < base + 40)).any(): return False
@@ -105,26 +132,29 @@ class Map:
             tex, s, flip = names[self.rng.integers(len(names))], self.rng.uniform(.88, 1.15), self.rng.random() < .5
             if self.free(tex, x, y, s, gap): self.put(tex, x, y, s, flip)
 
-    def sky(self, clouds, n, birds=(), m=0):
-        for i in range(n): self.put(clouds[i % len(clouds)], (i + self.rng.uniform(.2, .8)) * self.w / n, self.rng.uniform(.12, .95) * self.h, 1.1, kind='cloud', lift=int(self.rng.uniform(260, 340)))
+    def sky(self, clouds, n, birds=(), m=0, spots=()):
+        for i in range(n):
+            for _ in range(40):  # from the camera a cloud covers what lies about 200 px behind it; keep that off the monsters
+                x, y = (i + self.rng.uniform(.2, .8)) * self.w / n, self.rng.uniform(.12, .95) * self.h
+                if all(abs(x - u) > 330 or abs(y - 140 - v) > 210 for u, v in spots): break
+            self.put(clouds[i % len(clouds)], x, y, 1.1, kind='cloud', lift=int(self.rng.uniform(260, 340)))
         for i in range(m): self.put(birds[i % len(birds)], (i + self.rng.uniform(.2, .8)) * self.w / m, self.rng.uniform(.2, .9) * self.h, kind='birds', lift=70)
 
     # --- output ---
     def save(self, extra, preview, marks):
         self.items.sort(key=lambda o: o['base'])
-        stack = np.vstack([self.f[k] for k in ('water', 'light', 'dark', 'road', 'snow')])
+        stack = np.vstack([self.f[k] for k in LAYERS])
         os.makedirs(f'{ROOT}/public/assets/{self.name}', exist_ok=True)
         Image.fromarray((np.clip(stack, 0, 1) * 255).astype(np.uint8)).convert('RGB').save(f'{ROOT}/public/assets/{self.name}/land.webp', quality=88, method=6)
-        json.dump(dict(size=[self.w, self.h], items=self.items, bridges=self.bridges, **extra), open(f'{ROOT}/src/data/{self.name}.json', 'w'), separators=(',', ':'))
-        print(self.name, len(self.items), 'items', len(self.bridges), 'bridges', os.path.getsize(f'{ROOT}/public/assets/{self.name}/land.webp') // 1024, 'kB land')
+        json.dump(dict(size=[self.w, self.h], items=self.items, bridges=self.bridges, **extra), open(f'{ROOT}/src/data/maps/{self.name}.json', 'w'), separators=(',', ':'))
+        print(f'{self.name:7}', len(self.items), 'items', len(self.bridges), 'bridges', os.path.getsize(f'{ROOT}/public/assets/{self.name}/land.webp') // 1024, 'kB land')
         if preview: self.preview(preview, marks)
 
     def preview(self, folder, marks):
-        col = dict(base=(224, 217, 155), dark=(208, 200, 134), light=(241, 237, 190), snow=(228, 230, 233), road=(247, 240, 205), water=(126, 187, 211))
-        if self.name == 'golang': col.update(base=(236, 222, 187), dark=(224, 208, 170), light=(243, 233, 206), road=(250, 243, 222), water=(139, 176, 182))
+        col = {k: tuple(int(v[i:i + 2], 16) for i in (1, 3, 5)) for k, v in json.load(open(f'{ROOT}/src/data/palettes.json'))[self.name].items()}
         k = 2
         im = np.zeros((self.h // Q, self.w // Q, 3)) + col['base']
-        for n in ('dark', 'light', 'snow', 'road', 'water'): im[self.f[n] > .5] = col[n]
+        for n in ('dark', 'light', 'snow', 'road', 'water', 'lava'): im[self.f[n] > .5] = col[n]
         o = Image.fromarray(im.astype(np.uint8)).resize((self.w // k, self.h // k))
         d = ImageDraw.Draw(o)
         for b in self.bridges:
@@ -134,6 +164,7 @@ class Map:
             if i['kind'] in ('cloud', 'birds'): continue
             s = Image.open(f"{ROOT}/public/assets/{i['tex']}.webp").convert('RGBA').resize((max(1, i['w'] // k), max(1, i['h'] // k)))
             if i['flip']: s = s.transpose(Image.FLIP_LEFT_RIGHT)
+            if 'tint' in i: s = tinted(s, *i['tint'])
             o.paste(s, (i['x'] // k, (i['base'] - i['h'] - i['lift']) // k), s)
         for name, x, y in marks:
             d.ellipse((x / k - 7, y / k - 7, x / k + 7, y / k + 7), fill=(230, 30, 60)); d.text((x / k + 9, y / k - 6), name, fill=(120, 0, 40))
@@ -254,6 +285,221 @@ def golang(preview):
     m.save(dict(spots={str(k): list(v) for k, v in q.items()}, start=[1800, 2210], exit=[1800, 2325]), preview, [(str(k), *v) for k, v in q.items()])
 
 
+def town(name, seed, spots, start, routes, land, build, pick, clouds=9, birds=0, tints=None, n=1700, gap=46, names=()):
+    """One language map: 3400x2300, eight quests, a signpost at the south edge."""
+    m = Map(name, 3400, 2300, seed)
+    m.tints = tints or {}
+    m.patches('light', 150, .8); m.patches('dark', 130, .85)
+    land(m)
+    at = {'S': (start, 2190), **{i + 1: (x, y + 45) for i, (x, y) in enumerate(spots)}}
+    m.roads([[at.get(p, p) if not isinstance(p, tuple) else p for p in r] for r in routes], 40)
+    for x, y in spots:
+        cv2.ellipse(m.f['road'], (x // Q, (y + 45) // Q), (34, 13), 0, 0, 360, 1, -1); m.clear(x, y, 150)
+    m.clear(start, 2190, 170)
+    m.smooth('road', 2)
+    build(m)
+    m.check(spots)
+    # a name lies below the monster that lives there, or at a point of its own
+    names = [(t[0], *t[1]) if isinstance(t[1], tuple) else (t[0], spots[t[1] - 1][0] + t[2], spots[t[1] - 1][1] + 142) for t in names]
+    for text, x, y in names: m.clear(x, y, 100)
+    m.scatter(n, lambda x, y: pick(m, x, y), gap)
+    m.sky([f'world/cloud{i}' for i in range(1, 6)], clouds, [f'world/birds{i}' for i in (1, 2, 3, 5)], birds, spots)
+    m.save(dict(spots={str(i + 1): list(v) for i, v in enumerate(spots)}, start=[start, 2110], exit=[start, 2225], names=[list(v) for v in names]), PREVIEW, [(str(i + 1), *v) for i, v in enumerate(spots)] + [v for v in names])
+
+
+def river(m, key, width, *lines):
+    for r in lines: m.line(key, spline(r), width)
+
+
+def lake(m, x, y, rx, ry, key='water'): m.fill(key, cv2.ellipse2Poly((x, y), (rx, ry), 0, 0, 360, 8))
+
+
+def java(_):
+    def land(m): lake(m, 3010, 1960, 190, 70); lake(m, 2850, 1990, 110, 45); m.smooth('water', 3)
+
+    def build(m):
+        w = 'world/'
+        m.put(w + 'castle', 2500, 1405, 1.25); m.put(w + 'peakD', 170, 1130, 1.15); m.put(w + 'peakC', 640, 1160, .9, True)
+        m.put(w + 'peakC', 760, 840, 1.1); m.put(w + 'peakE', 990, 770, .9, True)
+        for x, y, s in ((1560, 330, 1.7), (1800, 380, 1.9), (2050, 320, 1.6)): m.put(w + 'forestM', x, y, s)
+        m.put(w + 'cave', 2900, 455, 1.7); m.put(w + 'peakD', 3180, 430, 1, True); m.put('extra/crystal1', 2760, 480, .8, tint=[200, 1, 1.15]); m.put('extra/crystal2', 3040, 480, .8, tint=[200, 1, 1.15])
+        m.put('golang/tree2', 1750, 1010, 3); m.put(w + 'cavehill', 1180, 1650, 1.2); m.put(w + 'perlhill', 1450, 1500, .9)
+        m.put(w + 'hamlet6', 480, 500, 1.2); m.put(w + 'hamlet3', 2150, 2010, 1.1); m.put(w + 'balloon', 1290, 1320, 1.2, kind='balloon', tint=[210, 1, 1.1])
+
+    def pick(m, x, y):
+        if x > 2350 and y > 1650: return ['world/palm1', 'world/palm4', 'world/palm5', 'world/palm9']
+        if y > 1750: return ['world/palm4', 'world/palm9', 'world/rocks2', 'world/grove1']
+        return ['world/grove1', 'world/grove4', 'world/grove6', 'world/rocks2', 'world/forestM', 'world/palm1', 'world/palm9']
+    town('java', 21, [(2500, 1530), (1750, 1830), (900, 1800), (520, 1290), (1150, 1000), (1750, 1110), (480, 590), (2900, 570)], 1700, [
+        ['S', (1730, 2030), 2], [2, (2150, 1850), 1], [2, (1300, 1950), 3], [3, (650, 1600), 4], [4, (830, 1230), 5], [5, (1450, 1120), 6], [6, (2100, 1300), 1],
+        [4, (380, 950), 7], [7, (900, 540), (1300, 560), (1900, 600), (2450, 700), 8], [8, (3050, 1050), (2900, 1450), 1]], land, build, pick, names=[('Lonely Desert', 3, 0), ('Spelltower', 4, -170), ('Huge Branch', 6, 0), ('Crystal Den', 8, -60), ('Tooki', 7, -210), ('Ghost Castle', 1, 130)], birds=5)
+
+
+def kotlin(_):
+    def land(m):
+        m.fill('water', [(-50, 1420), (420, 1440), (760, 1560), (930, 1800), (1290, 2030), (1480, 2350), (-50, 2350)]); m.smooth('water', 10)
+        river(m, 'lava', 44, [(1520, 930), (1250, 1000), (900, 960), (450, 1020), (-60, 1000)], [(1700, 940), (2050, 1130), (2500, 1090), (2900, 1190), (3460, 1120)], [(1610, 960), (1650, 1250), (1420, 1520), (1100, 1560), (820, 1640)])
+        m.smooth('lava', 2.4)
+
+    def build(m):
+        w = 'world/'
+        m.put('extra/volcano', 1610, 965, 1.25)
+        m.put(w + 'cloud1', 1610, 700, 1.2, kind='cloud', lift=330, tint=[0, .1, 1.05]); m.put(w + 'cloud5', 1680, 690, 1.3, kind='cloud', lift=440, tint=[0, .1, 1.05])
+        m.put(w + 'seatower', 420, 1960, 1.4, kind='sea'); m.put(w + 'boat', 980, 2140, kind='boat'); m.put(w + 'boat', 230, 1660, .8, True, kind='boat')
+        m.put(w + 'castle', 2950, 610, 1.3); m.put(w + 'peakD', 3220, 560, 1.2); m.put(w + 'peakC', 2620, 470, 1.1, True); m.put(w + 'cave', 3130, 960, 1.4)
+        m.put(w + 'hamletNW', 420, 500, 1.3); m.put(w + 'hamlet2', 2150, 440, 1.4); m.put(w + 'hamlet3', 2420, 1620, 1.2); m.put(w + 'hamlet6', 1700, 1730, 1.1); m.put(w + 'balloon', 720, 1330, 1.3, kind='balloon', tint=[170, 1, 1.15])
+
+    def pick(m, x, y):
+        near = min(np.hypot(m.lava[:, 0] - x, m.lava[:, 1] - y))
+        if near < 330: return ['extra/baretree1', 'extra/baretree2', 'extra/baretree3']
+        return ['world/grove1', 'world/grove4', 'world/grove5', 'world/tree1', 'world/tree3', 'world/tree4', 'world/tree5', 'world/forestM']
+    Map.lava = np.vstack([spline(r) for r in ([(1520, 930), (900, 960), (-60, 1000)], [(1700, 940), (2500, 1090), (3460, 1120)], [(1610, 960), (1650, 1250), (820, 1640)])])
+    town('kotlin', 22, [(2100, 1880), (2800, 1640), (1950, 1410), (2950, 730), (2150, 560), (1000, 560), (420, 610), (980, 1240)], 2300, [
+        ['S', (2220, 2040), 1], [1, (2450, 1800), 2], [1, (1980, 1650), 3], [2, (3060, 1380), (2850, 1050), 4], [4, (2600, 690), 5], [5, (1700, 430), (1300, 470), 6], [6, 7],
+        [6, (1100, 850), 8], [3, (1700, 1530), (1300, 1400), 8]], land, build, pick, names=[('Smoky City', 7, 0), ('Farvillage', 5, 0), ('Kings View', 4, -190), ('Stone Maze', (3130, 1000)), ('Shorefarm', (2420, 1660)), ('Waterport', (420, 2000))], birds=5,
+        tints={'peak|cave$|castle|perlhill': [0, .18, .82], 'forestM': [35, .5, .95]})
+
+
+def css(_):
+    def land(m):
+        m.fill('water', [(1900, 1870), (2350, 1880), (2800, 1740), (3460, 1760), (3460, 2350), (1900, 2350), (1820, 2060)]); m.smooth('water', 9)
+        river(m, 'water', 62, [(-60, 1020), (420, 1010), (860, 1100), (830, 1420), (1080, 1720), (1500, 1760), (1960, 1960)]); m.smooth('water', 2.4)
+
+    def build(m):
+        w = 'world/'
+        m.put(w + 'castle', 1700, 590, 1.35)
+        for x, y in ((1520, 640), (1880, 640), (1700, 660)): m.put(w + 'cloud1', x, y, .9, kind='cloud', lift=30)
+        m.put(w + 'lighthouse', 2300, 1800, 1.3); m.put(w + 'seatower', 2850, 2080, 1.4, kind='sea'); m.put(w + 'boat', 3200, 1960, kind='boat'); m.put(w + 'boat', 2380, 2160, .8, True, kind='boat')
+        m.put(w + 'cave', 260, 1600, 1.8); m.put(w + 'peakD', 300, 420, 1.2); m.put(w + 'peakC', 560, 380, 1)
+        for x, y in ((3130, 330), (3260, 560), (3180, 800), (3300, 1010), (2960, 300)): m.put(w + 'forestM', x, y, 1.6, tint=[-30, .8, .85])
+        for t, x, y in (('hamlet2', 1000, 520), ('hamlet5', 2450, 670), ('hamletNW', 2160, 1370), ('hamlet4', 2700, 1160), ('hamlet6', 1220, 1330), ('hamlet3', 2120, 960), ('hamlet5', 400, 2060)): m.put(w + t, x, y, 1.2)
+        m.put(w + 'balloon', 580, 930, 1.5, kind='balloon', tint=[130, 1, 1.2])
+
+    def pick(m, x, y):
+        if y < 420: return ['world/palm1', 'world/palm9', 'world/grove1', 'world/grove4']
+        return ['world/tree1', 'world/tree3', 'world/tree4', 'world/tree5', 'world/tree1', 'world/grove1', 'world/grove5', 'world/forestM']
+    town('css', 23, [(500, 1740), (1480, 1440), (2200, 1500), (2980, 1330), (2450, 800), (1700, 760), (900, 650), (2850, 560)], 950, [
+        ['S', (700, 1980), 1], ['S', (1220, 1930), (1330, 1640), 2], [2, (1850, 1540), 3], [3, (2600, 1450), 4], [4, (3010, 1000), 8], [8, (2650, 700), 5], [5, (2080, 850), 6], [6, (1300, 760), 7],
+        [7, (1150, 1010), 2], [3, (2380, 1150), 5], [1, (430, 1350), (480, 880), 7]], land, build, pick, names=[('Skullrock', 1, -130), ('Palmvillage', 7, -90), ('Sky High Castle', 6, 0), ('Watchtower', 5, 180), ('Riverfort', (400, 2105)), ('Litetower', (2300, 1845)), ('Wetport', (2850, 2125))], clouds=12, birds=4,
+        tints={'peak|cave$': [0, .2, .85], 'forestM': [35, .45, .95], 'castle': [0, .45, .95]})
+
+
+def perl(_):
+    def land(m): lake(m, 2330, 1330, 170, 66); lake(m, 760, 1130, 130, 50); m.smooth('water', 3)
+
+    def build(m):
+        w = 'world/'
+        for i, x in enumerate(range(150, 3400, 250)): m.put(w + ['peakC', 'peakD', 'peakE'][i % 3], x, 300 + 40 * math.sin(i * 2.3), 1.2, i % 2 == 1)
+        for i, x in enumerate((760, 1580, 2480, 3060)): m.put(w + ['peakE', 'peakC', 'peakD', 'peakE'][i], x, 520, 1.05, i % 2 == 0)
+        m.put('extra/volcano', 260, 560, .7); m.put('golang/tree2', 1700, 1260, 2.8)
+        m.put(w + 'peakD', 250, 1900, 1.4); m.put(w + 'peakC', 3150, 1420, 1.1); m.put(w + 'peakE', 3200, 2080, 1.2, True); m.put(w + 'perlhill', 2560, 840, 1, tint=[0, .15, .75]); m.put(w + 'perlhill', 1450, 690, .8, True, tint=[0, .15, .75])
+        for t, x, y in (('hamletNW', 560, 1390), ('hamlet2', 1180, 1720), ('hamlet5', 2650, 1590), ('hamlet6', 1100, 800), ('hamlet4', 2880, 890), ('hamlet3', 2080, 1900)): m.put(w + t, x, y, 1.3)
+        m.put(w + 'balloon', 180, 1270, 1.5, kind='balloon', tint=[110, 1.3, 1.1])
+
+    def pick(m, x, y):
+        if x < 1100 and 1000 < y < 1700: return ['golang/tree7', 'golang/tree12', 'golang/tree5', 'world/grove1']
+        return ['world/forestM', 'world/forestM', 'world/grove1', 'world/grove4', 'world/grove5', 'world/grove6', 'extra/conifer', 'world/rocks2']
+    town('perl', 24, [(1200, 1850), (520, 1530), (1700, 1380), (2620, 1710), (2850, 1020), (2050, 740), (1130, 920), (420, 760)], 1900, [
+        ['S', (1550, 2080), 1], ['S', (2200, 2010), 4], [1, (850, 1800), 2], [1, (1420, 1600), 3], [3, (2150, 1580), 4], [4, (2920, 1450), 5], [5, (2450, 960), 6], [6, (1600, 860), 7], [7, (750, 900), 8], [3, (1380, 1180), 7], [2, (380, 1150), 8]],
+        land, build, pick, names=[('Eldy Tower', 7, -130), ('East Rage', 2, -100), ('Wooden Rage', 1, -130), ('Dolman Tower', 4, 140)], birds=5, tints={'peak': [0, .1, .52], 'rocks': [0, .15, .75], 'forestM': [-18, .9, 1.05], 'golang/tree(7|12|5)': [-75, .75, .95]})
+
+
+def python(_):
+    def land(m):
+        m.fill('snow', [(1500, -50), (1700, 160), (2100, 250), (2350, 420), (2800, 380), (3100, 520), (3460, 480), (3460, -50)]); m.smooth('snow', 12); m.f['snow'] = np.clip(m.f['snow'] + m.noise(60) * .13, 0, 1)
+        river(m, 'water', 46, [(-60, 1130), (500, 1170), (1200, 1210), (1800, 1310), (2350, 1210), (2850, 1010)]); lake(m, 2950, 970, 250, 105); m.smooth('water', 2.4)
+
+    def build(m):
+        w, g, blue = 'world/', 'golang/', [165, .5, 1]
+        m.put(g + 'capital', 3000, 1420, 1.25, tint=blue); m.put(g + 'city', 600, 1540, 1.1, tint=blue); m.put(g + 'capital', 440, 690, .95, True, tint=blue); m.put(g + 'city', 2170, 1600, .95, True, tint=blue); m.put(g + 'villageN', 2650, 420, 1.6)
+        for x, y, s in ((160, 420, 1), (400, 330, .9), (250, 640, .7), (2230, 990, .6), (2010, 1020, .5), (1150, 2070, .7), (3180, 2130, 1), (2860, 2160, .8), (2620, 1960, .5), (1240, 1480, .5)): m.put(g + 'peak', x, y, s, x % 3 == 0)
+        for x, y in ((3130, 330), (3300, 420), (2980, 280)): m.put(g + 'pinesA', x, y, .7)
+        for x, y in ((1000, 1420), (330, 1960), (1900, 1520)): m.put(g + 'forest3', x, y, .7)
+
+    def pick(m, x, y):
+        if m.at('snow', x, y) > .45: return ['extra/conifer', 'golang/pinesN']
+        return ['extra/conifer', 'extra/cypress', 'extra/cypress', 'golang/tree14', 'golang/tree11', 'golang/tree5', 'golang/woodS', 'golang/bush3']
+    town('python', 25, [(800, 1760), (1520, 1660), (2350, 1720), (3000, 1540), (1580, 900), (650, 810), (1180, 470), (2550, 560)], 1900, [
+        ['S', (1700, 1960), 2], ['S', (2150, 1960), 3], [2, (1150, 1760), 1], [3, (2700, 1660), 4], [1, (330, 1500), (430, 1100), 6], [2, (1620, 1300), 5], [5, (1100, 960), 6], [5, (2050, 780), 8], [6, (850, 560), 7], [7, (1800, 520), 8], [3, (2520, 1350), (2380, 980), 8]],
+        land, build, pick, clouds=8, birds=4, tints={'golang/(tree|forest|wood|bush)': [-22, .5, .82], 'golang/peak': [0, 1, .78], 'pinesA|pinesN': [-80, .6, 1]})
+
+
+def vb(_):
+    line = [(2330, -60), (2260, 280), (1780, 480), (1900, 790), (1480, 1040), (1260, 1340), (720, 1480), (520, 1880), (330, 2360)]
+
+    def land(m):
+        m.fill('snow', [*spline(line, 30), (3460, 2360), (3460, -60)])
+        river(m, 'water', 58, line); lake(m, 1650, 260, 130, 50); lake(m, 2620, 330, 170, 66); m.smooth('water', 2.4); m.smooth('snow', 2)
+
+    def build(m):
+        w, g, black = 'world/', 'golang/', [180, .22, .34]
+        m.put(g + 'capital', 3190, 1290, 1.35, tint=black); m.put(g + 'city', 2300, 1680, 1.15, tint=black); m.put(g + 'city', 2600, 610, 1, True, tint=black)
+        for x, y in ((2830, 1300), (3340, 1340), (2150, 1720), (2450, 1730), (2440, 640), (2740, 650), (2560, 1130), (2160, 1330)): m.put('extra/flame', x, y, 1.1)
+        m.put(g + 'capital', 1330, 500, 1, tint=[165, .55, 1]); m.put(w + 'hamlet4', 670, 950, 1.4); m.put(w + 'hamlet2', 1750, 170, 1.2); m.put(w + 'hamlet5', 850, 780, 1.2)
+        for x, y, s in ((170, 330, 1.2), (430, 280, 1), (180, 620, .9)): m.put(g + 'peak', x, y, s, tint=[170, 1.6, .88])
+        for x, y, s in ((3220, 1880, 1.2), (3000, 2060, .8), (3280, 1600, .8), (3280, 640, .8)): m.put(g + 'peak', x, y, s, x % 2 == 0, tint=[0, 1, .72])
+        for x, y in ((700, 330), (820, 270), (190, 900)): m.put(w + 'pines', x, y, 1.2)
+
+    def pick(m, x, y):
+        if m.at('snow', x, y) > .45: return ['extra/baretree1', 'extra/baretree2', 'extra/baretree3']
+        return ['world/grove1', 'world/grove4', 'world/grove5', 'world/grove6', 'world/forestM', 'world/pines']
+    town('vb', 26, [(1500, 1760), (2300, 1800), (850, 1880), (3000, 1410), (2600, 740), (1330, 620), (560, 1110), (680, 470)], 1750, [
+        ['S', (1680, 1990), 1], ['S', (2050, 1990), 2], [1, (1200, 1890), 3], [1, (1130, 1560), (850, 1280), 7], [2, (2750, 1720), 4], [4, (2950, 1010), 5], [5, (2150, 700), (1700, 660), 6], [6, (950, 930), 7], [6, (1000, 520), 8], [7, (420, 800), 8], [1, (1850, 1450), (2250, 1100), 5]],
+        land, build, pick, birds=8, tints={'forestM': [-18, .9, 1.05]})
+
+
+def swift(_):
+    def land(m): river(m, 'water', 54, [(3460, 720), (2850, 760), (2480, 1080), (2000, 1000), (1550, 1060), (1050, 1230), (930, 1700), (1120, 2360)]); lake(m, 2480, 1080, 170, 66); m.smooth('water', 2.4)
+
+    def build(m):
+        w = 'world/'
+        m.put(w + 'castle', 2200, 420, 1.4); m.put(w + 'skycastle', 480, 480, 1, kind='float', lift=60); m.put(w + 'balloon', 1330, 1500, 1.4, kind='balloon', tint=[80, 1.2, 1.2]); m.put(w + 'balloon', 2820, 1560, 1.1, kind='balloon', tint=[200, 1.2, 1.2])
+        for x, y, s, t in ((1250, 330, 1.1, 'peakC'), (1500, 280, 1.2, 'peakD'), (2900, 330, 1.2, 'peakE'), (3150, 400, 1.1, 'peakC'), (180, 1800, 1.2, 'peakD'), (430, 1900, 1, 'peakE')): m.put(w + t, x, y, s, x % 4 == 0)
+        for t, x, y in (('hamlet2', 1700, 1670), ('hamletNW', 3250, 1180), ('hamlet5', 640, 1220), ('hamlet3', 1000, 640), ('hamlet6', 2650, 1660), ('hamlet4', 2520, 790)): m.put(w + t, x, y, 1.25)
+        m.put(w + 'cavehill', 2120, 2050, 1.1)
+
+    def pick(m, x, y):
+        return ['golang/tree1', 'golang/tree2', 'golang/tree5', 'golang/tree9', 'golang/tree12', 'golang/tree14', 'golang/woodS', 'golang/woodE', 'golang/bush2', 'golang/bush3', 'world/rocks2']
+    town('swift', 27, [(1700, 1790), (2650, 1770), (3000, 1290), (2050, 1390), (1400, 770), (600, 1330), (480, 620), (2200, 540)], 1500, [
+        ['S', (1580, 1990), 1], [1, (2150, 1780), 2], [2, (3050, 1650), 3], [1, (1850, 1600), 4], [4, (2500, 1400), 3], [4, (2100, 950), 8], [8, (1800, 700), 5], [5, (950, 780), 7], [7, (420, 950), 6], [6, (950, 1480), 1], [3, (3080, 900), (2750, 600), 8]],
+        land, build, pick, clouds=16, birds=12, tints={'golang/(tree(1|9|12|14)|woodE)': [-62, 1.25, 1.08], 'golang/(tree|wood|bush)': [-88, 1.3, 1.05], 'peak|rocks|cavehill': [-14, .8, 1]})
+
+
+def php(_):
+    def land(m): lake(m, 1700, 1100, 420, 165); river(m, 'water', 50, [(2060, 1130), (2500, 930), (2900, 1000), (3460, 880)], [(1350, 1130), (900, 1230), (500, 1500), (-60, 1480)]); m.smooth('water', 2.4)
+
+    def build(m):
+        w = 'world/'
+        m.put(w + 'dome', 1650, 420, 1.5); m.put(w + 'dome', 290, 1050, 1.2, tint=[230, .9, 1]); m.put(w + 'dome', 3090, 1210, 1.3, True, tint=[190, .9, 1]); m.put(w + 'dome', 2350, 1680, 1.2, tint=[230, .9, 1]); m.put(w + 'dome', 1700, 1160, .8, tint=[60, .9, 1.1], kind='sea')
+        m.put(w + 'obelisk', 800, 440, 1.3); m.put(w + 'castle', 2550, 480, 1.1); m.put(w + 'cavehill', 1100, 1690, 1.2)
+        for x, y, s, t in ((240, 400, 1.1, 'peakD'), (3100, 380, 1.2, 'peakC'), (2880, 420, 1, 'peakE'), (3200, 1700, 1.1, 'peakD'), (1200, 330, 1, 'peakC')): m.put(w + t, x, y, s, x % 4 == 0)
+        for t, x, y in (('hamlet6', 700, 1850), ('hamlet2', 2050, 600), ('hamletNW', 2800, 1980)): m.put(w + t, x, y, 1.25)
+
+    def pick(m, x, y):
+        return ['golang/tree1', 'golang/tree2', 'golang/tree9', 'golang/tree12', 'golang/bush1', 'golang/bush3', 'golang/bush5', 'golang/woodS', 'world/tree1', 'world/tree4', 'world/palm9']
+    town('php', 28, [(1100, 1800), (2350, 1790), (2900, 1330), (2500, 610), (1650, 550), (800, 570), (480, 1160), (1700, 1510)], 1700, [
+        ['S', (1720, 1850), 8], [8, (1400, 1720), 1], [8, (2050, 1680), 2], [2, (2700, 1660), 3], [3, (2800, 1000), 4], [4, (2100, 700), 5], [5, (1200, 640), 6], [6, (550, 850), 7], [7, (650, 1550), 1]],
+        land, build, pick, birds=6, tints={'golang/(tree(1|12)|woodS)': [165, .85, 1.05], 'golang/(tree|bush)': [205, .8, 1.05], 'world/tree': [90, .9, 1.1], 'peak|cavehill': [200, .45, .9], 'castle': [230, .6, 1]})
+
+
+def ruby(_):
+    def land(m): river(m, 'lava', 44, [(-60, 1430), (520, 1440), (1050, 1240), (1500, 1100), (2100, 1230), (2380, 1510), (2900, 1600), (3460, 1540)]); lake(m, 1150, 1060, 150, 60); m.smooth('lava', 2.4); m.smooth('water', 3)
+
+    def build(m):
+        w = 'world/'
+        m.put(w + 'skycastle', 2950, 440, 1.15, kind='float', lift=30); m.put(w + 'cave', 1050, 570, 1.7); m.put(w + 'cave', 420, 980, 1.4, True); m.put(w + 'castle', 1900, 760, 1.2)
+        for x, y, s, t in ((200, 420, 1.2, 'peakC'), (480, 360, 1.1, 'peakD'), (760, 400, 1, 'peakE'), (1500, 330, 1.2, 'peakD'), (2300, 330, 1.2, 'peakC'), (2560, 380, 1, 'peakE'), (3220, 1080, 1.1, 'peakD'), (3150, 2060, 1.2, 'peakC'), (220, 2060, 1.1, 'peakE')): m.put(w + t, x, y, s, x % 4 == 0)
+        for x, y, s in ((880, 600, 1.4), (1230, 610, 1.2), (270, 1000, 1.2), (790, 1010, 1.4), (2990, 1110, 1.6), (2480, 1330, 1.2), (1380, 1420, 1.5), (640, 1660, 1.6)): m.put('extra/crystal1', x, y, s)
+        for t, x, y in (('hamlet5', 2400, 1700), ('hamlet2', 860, 1690), ('hamletNW', 2350, 900)): m.put(w + t, x, y, 1.25)
+
+    def pick(m, x, y): return ['extra/crystal1', 'extra/crystal2', 'extra/crystal2', 'golang/tree1', 'golang/tree5', 'golang/tree9', 'golang/tree14', 'golang/bush2', 'golang/bush4', 'extra/baretree2', 'world/rocks2']
+    town('ruby', 29, [(2250, 1820), (1500, 1540), (720, 1800), (440, 1110), (1050, 710), (1900, 890), (2700, 1230), (2950, 570)], 2000, [
+        ['S', (2100, 2000), 1], [1, (1850, 1720), 2], [2, (1100, 1760), 3], [3, (420, 1600), 4], [4, (650, 850), 5], [5, (1450, 860), 6], [6, (2350, 1010), 7], [7, (2720, 1700), 1], [7, (2850, 900), 8], [2, (1700, 1250), 6]],
+        land, build, pick, birds=5, tints={'golang/(tree|bush)': [-105, .95, .95], 'peak|rocks': [-38, .75, .82], 'cave$|castle$': [-30, .9, .95]})
+
+
+ALL = [world, golang, java, kotlin, css, perl, python, vb, swift, php, ruby]
 if __name__ == '__main__':
-    folder = sys.argv[1] if len(sys.argv) > 1 else None
-    world(folder); golang(folder)
+    PREVIEW = sys.argv[1] if len(sys.argv) > 1 else None
+    for f in ALL:
+        if len(sys.argv) < 3 or f.__name__ in sys.argv[2:]: f(PREVIEW)

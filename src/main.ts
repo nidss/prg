@@ -5,10 +5,11 @@ import '@fontsource/kanit/700.css';
 import '@fontsource/chango/400.css';
 import './style.css';
 import * as THREE from 'three';
-import { OPEN, type LangId } from './data/languages';
+import { LANGS, type LangId } from './data/languages';
+import { quest } from './data/quests';
 import { HomeScene } from './scene/home';
 import { Overview } from './scene/overview';
-import { MapScene, preload, type MapEvents } from './scene/map';
+import { MapScene, preload, type MapEvents, type Target } from './scene/map';
 import { clock } from './scene/sprite';
 import { toggleMute } from './sfx';
 import { commit, reviewDue, save } from './state';
@@ -24,7 +25,10 @@ let busy = false;
 /** The town whose gate she comes out of when she returns to the world map. */
 let town: LangId | null = null;
 let overview: Overview | null = null;
-let place: 'home' | 'world' | 'golang' | 'construction' = 'home';
+let place: 'home' | 'world' | LangId = 'home';
+
+/** Fetches a town's pictures while the player is still on the way. */
+const fetchTown = (t: Target | null) => { if (t?.type === 'town') void preload(t.id); };
 
 const events: MapEvents = {
   arrive(t) {
@@ -33,8 +37,8 @@ const events: MapEvents = {
     else if (t.type === 'town') void go(t.id);
     else ui.openQuest(t.id);
   },
-  hover(t) { canvas.dataset.hover = t ? t.type : ''; },
-  near(t) { ui.prompt(t); },
+  hover(t) { canvas.dataset.hover = t ? t.type : ''; fetchTown(t); },
+  near(t) { ui.prompt(t); fetchTown(t); },
 };
 
 const ui = new UI({
@@ -66,26 +70,22 @@ async function go(to: 'home' | 'world' | LangId) {
       home ??= await new HomeScene().load();
       ui.showHome();
     } else {
-      const next = to === 'world' ? 'world' : OPEN.includes(to) ? 'golang' : null;
       if (to !== 'world') town = to;
       map?.dispose(); map = null; overview = null;
-      if (next) {
-        map = await new MapScene(next, events, next === 'world' ? town : null).load();
-        place = next;
-      } else place = 'construction';
-      ui.showMap(to, place === 'construction');
-      if (map) overview = new Overview(document.querySelector('.mini')!, map);
+      map = await new MapScene(to, events, to === 'world' ? town : null).load();
+      place = to;
+      ui.showMap(to);
+      overview = new Overview(document.querySelector('.mini')!, map);
     }
     canvas.dataset.hover = '';
-    canvas.hidden = place === 'construction';
   } catch (e) {
     console.error(e);
     ui.toast('Could not load this map. Please reload the page.');
   }
   curtain.classList.remove('shut');
   busy = false;
-  if (place === 'home') preload('world');
-  if (place === 'world') preload('golang');
+  if (place === 'home') void preload('world');
+  if (place === 'world') void preload('golang');
 }
 
 // ---- input -----------------------------------------------------------------
@@ -150,14 +150,15 @@ async function review() {
   if (!r) return;
   reviewing = true;
   map?.refresh(r.id);
-  if (place === 'golang' && map) {
+  const q = quest(r.id);
+  if (place === q.lang && map) {
     if (r.approved) {
       ui.closeAll();
       ui.fight(true); // no input while the fight plays
       await map.defeat(r.id).finally(() => ui.fight(false));
     }
     ui.openQuest(r.id);
-  } else ui.toast(r.approved ? `Quest ${r.id} approved` : `Quest ${r.id} rejected`);
+  } else ui.toast(`${LANGS.find((l) => l.id === q.lang)!.name} quest ${q.no} ${r.approved ? 'approved' : 'rejected'}`);
   reviewing = false;
 }
 setInterval(() => void review(), 400);

@@ -1,26 +1,32 @@
 import * as THREE from 'three';
-import golang from '../data/golang.json';
-import world from '../data/world.json';
+import palettes from '../data/palettes.json';
 import { LANGS, type LangId } from '../data/languages';
-import { QUESTS, type Quest } from '../data/quests';
+import { questsOf, type Quest } from '../data/quests';
 import { progress } from '../state';
 import { sfx } from '../sfx';
 import { drawBadge, starTexture } from './badge';
 import { Hero } from './hero';
-import { Shadow, Sprite, area, calm, clock, mapX, mapY, texture, wx, wz } from './sprite';
+import { Shadow, Sprite, type Tint, area, calm, clock, mapX, mapY, texture, wx, wz } from './sprite';
 import { Land, Terrain } from './terrain';
 import { Walk, bridgeMesh, type Bridge, type Point } from './walk';
 
-interface Item { tex: string; x: number; base: number; w: number; h: number; lift: number; kind: string; flip: number }
-interface MapData { size: number[]; items: Item[]; bridges: Bridge[]; spots: Record<string, number[]>; start: number[]; exit?: number[] }
-export type Target = { type: 'town'; id: LangId } | { type: 'quest'; id: number } | { type: 'exit'; id: 0 };
+interface Item { tex: string; x: number; base: number; w: number; h: number; lift: number; kind: string; flip: number; tint?: Tint }
+interface MapData { size: number[]; items: Item[]; bridges: Bridge[]; spots: Record<string, number[]>; start: number[]; exit?: number[]; names?: [text: string, x: number, y: number][] }
+export type Target = { type: 'town'; id: LangId } | { type: 'quest'; id: string } | { type: 'exit'; id: 0 };
 /** x and z are where the player stands to enter the town or talk to the monster. */
 interface Spot { target: Target; x: number; z: number; meshes: Sprite[]; hover: number }
 interface Monster { q: Quest; x: number; z: number; body: Sprite; shadow: Shadow; badge: Sprite; spot: Spot; dead: boolean; y0: number; hurt: number }
 
 export interface MapEvents { arrive(t: Target): void; hover(t: Target | null): void; near(t: Target | null): void }
 
-const DATA: Record<'world' | 'golang', MapData> = { world, golang };
+export type MapName = 'world' | LangId;
+const files = import.meta.glob<MapData>('../data/maps/*.json', { import: 'default' });
+const dataOf = (name: MapName) => files[`../data/maps/${name}.json`]();
+/** Each town's monsters have their own colours. */
+const HIDE: Partial<Record<MapName, Tint>> = {
+  java: [25, 1.1, 1.05], kotlin: [150, 0.9, 1], swift: [-35, 1.2, 1.05], php: [240, 0.9, 1.05], perl: [15, 0.45, 0.8],
+  python: [70, 0.9, 1], css: [185, 1, 1.05], ruby: [-70, 1.1, 1], vb: [200, 0.4, 0.62],
+};
 const PLANTS = /(palm|tree|grove|bush)/;
 const WOODS = /(forest|wood|pines|swamp|darkwood|obelisk)/;
 const WALK = 3.6, RUN = 6.2;
@@ -29,12 +35,22 @@ const ORDER = { ghost: 10000, badge: 11000, slash: 19000, spark: 20000 };
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The colour change of a sprite tint, for flat colours. */
+function shade(hex: string, tint?: Tint) {
+  if (!tint) return hex;
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), a = (tint[0] * Math.PI) / 180, grey = (c[0] + c[1] + c[2]) / 3, n = Math.sqrt(1 / 3);
+  const turned = c.map((v, i) => v * Math.cos(a) + n * (c[(i + 2) % 3] - c[(i + 1) % 3]) * Math.sin(a) + grey * (1 - Math.cos(a)));
+  return `rgb(${turned.map((v) => Math.round((grey + (v - grey) * tint[1]) * tint[2])).join(' ')})`;
+}
+
 /** Starts fetching every picture a map needs, so it is ready by the time the player goes there. */
-export function preload(name: 'world' | 'golang') {
-  const urls = new Set([`/assets/${name}/land.webp`, '/assets/ui/clouds.webp', ...DATA[name].items.map((i) => `/assets/${i.tex}.webp`)]);
+export async function preload(name: MapName) {
+  const data = await dataOf(name).catch(() => null); // load() reports failures
+  if (!data) return;
+  const urls = new Set([`/assets/${name}/land.webp`, '/assets/ui/clouds.webp', ...data.items.map((i) => `/assets/${i.tex}.webp`)]);
   if (name === 'world') LANGS.forEach((l) => urls.add(`/assets/ui/banner-${l.id}.webp`));
-  else ['bone', ...QUESTS.map((q) => q.sprite)].forEach((m) => urls.add(`/assets/mon/${m}.webp`));
-  urls.forEach((u) => texture(u).catch(() => {})); // load() reports failures
+  else ['bone', ...questsOf(name).map((q) => q.sprite)].forEach((m) => urls.add(`/assets/mon/${m}.webp`));
+  urls.forEach((u) => texture(u).catch(() => {}));
 }
 
 export class MapScene {
@@ -46,6 +62,7 @@ export class MapScene {
 
   private terrain!: Terrain;
   land!: Land;
+  private data!: MapData;
   private hero = new Hero();
   private walk!: Walk;
   private props: { x: number; z: number; r: number; parts: THREE.Object3D[] }[] = [];
@@ -65,7 +82,7 @@ export class MapScene {
   private pan = new THREE.Vector2();
   private dist = 24;
   private zoom = 16.5;
-  private focus: { id: number; x: number; z: number; dist: number } | null = null;
+  private focus: { id: string; x: number; z: number; dist: number } | null = null;
   private shake = 0;
   private pointer = new THREE.Vector2();
   private sway = new THREE.Vector2();
@@ -75,11 +92,11 @@ export class MapScene {
   private keys = new Set<string>();
 
   /** `from` is the town she has just left, so she comes back out of its gate. */
-  constructor(readonly name: 'world' | 'golang', private events: MapEvents, private from: LangId | null = null) {}
+  constructor(readonly name: MapName, private events: MapEvents, private from: LangId | null = null) {}
 
   async load() {
-    preload(this.name);
-    const data = DATA[this.name];
+    void preload(this.name);
+    const data = this.data = await dataOf(this.name);
     [area.w, area.h] = data.size;
     const [ground, blobs, ...texs] = await Promise.all([
       texture(`/assets/${this.name}/land.webp`), texture('/assets/ui/clouds.webp'), ...data.items.map((i) => texture(`/assets/${i.tex}.webp`)),
@@ -100,14 +117,15 @@ export class MapScene {
     this.scene.add(this.marker);
 
     if (this.name === 'world') await this.addTowns();
-    else { await this.addMonsters(); this.addExit(); }
+    else { await this.addMonsters(this.name); this.addExit(); }
+    data.names?.forEach((n) => this.addName(...n));
 
     const home = this.from && this.spots.find((s) => s.target.id === this.from);
     const at = home ? { x: mapX(home.x), y: mapY(home.z) } : this.walk.nearest({ x: sx, y: sy });
     this.last = home || null;
     this.pos.set(wx(at.x), wz(at.y));
     this.look.copy(this.pos);
-    if (this.name === 'golang') this.hero.face(0, -1);
+    if (this.name !== 'world') this.hero.face(0, -1);
     return this;
   }
 
@@ -144,7 +162,7 @@ export class MapScene {
     if (i.kind === 'label') return this.addLabel(tex, x, y, z, w, h);
     const cloud = i.kind === 'cloud', up = i.lift / 100;
     const sway = PLANTS.test(i.tex) ? 0.035 : WOODS.test(i.tex) ? 0.006 : 0;
-    const s = new Sprite(tex, w, h, { sway, order: 100 + i.base + (cloud || i.kind === 'birds' ? 500 : 0), foot: up ? 0 : 0.16, flip: !!i.flip, opacity: cloud ? 0.92 : 1 });
+    const s = new Sprite(tex, w, h, { sway, order: 100 + i.base + (cloud || i.kind === 'birds' ? 500 : 0), foot: up ? 0 : 0.16, flip: !!i.flip, opacity: cloud ? 0.92 : 1, tint: i.tint });
     s.position.set(x, y + up, z);
     const sh = new Shadow(tex, w, cloud ? h * 0.6 : h, cloud ? 0.12 : i.kind === 'birds' ? 0.1 : 0.27, !!i.flip);
     sh.position.set(x + up * 0.35, y + 0.01, z - up * 0.1);
@@ -181,7 +199,7 @@ export class MapScene {
     await Promise.all(LANGS.map(async (l) => {
       const tex = await texture(`/assets/ui/banner-${l.id}.webp`);
       const img = tex.image as HTMLImageElement; // stored at twice the map size
-      const [tx, ty] = DATA.world.spots[l.id], base = ty - 76, x = wx(tx), z = wz(base);
+      const [tx, ty] = this.data.spots[l.id], base = ty - 76, x = wx(tx), z = wz(base);
       const s = new Sprite(tex, img.width / 200, img.height / 200, { order: 100 + base });
       s.position.set(x, this.terrain.heightAt(x, z) + 0.05, z);
       this.scene.add(s);
@@ -189,17 +207,17 @@ export class MapScene {
     }));
   }
 
-  private async addMonsters() {
+  private async addMonsters(lang: LangId) {
     const bone = await texture('/assets/mon/bone.webp');
-    await Promise.all(QUESTS.map(async (q) => {
+    await Promise.all(questsOf(lang).map(async (q) => {
       const tex = await texture(`/assets/mon/${q.sprite}.webp`);
       const p = progress(q.id), dead = p.status === 'approve';
-      const [mx, my] = DATA.golang.spots[q.id];
+      const [mx, my] = this.data.spots[q.no];
       const x = wx(mx), z = wz(my), y0 = this.terrain.heightAt(x, z);
-      const body = new Sprite(dead ? bone : tex, dead ? 2.45 : q.w / 100, dead ? 0.8 : q.h / 100, { order: (q.fly ? 400 : 101) + my, flip: q.flip && !dead });
+      const body = new Sprite(dead ? bone : tex, dead ? 2.45 : q.w / 100, dead ? 0.8 : q.h / 100, { order: (q.fly ? 400 : 101) + my, flip: q.flip && !dead, tint: dead ? undefined : HIDE[lang] });
       const shadow = new Shadow(tex, q.w / 100, q.h / 100, 0.34, q.flip);
       shadow.visible = !dead;
-      const b = drawBadge(q.id, p.status, q.difficulty, p.score);
+      const b = drawBadge(q.no, p.status, q.difficulty, p.score);
       const badge = new Sprite(b.tex, b.w, b.h, { order: ORDER.badge + my });
       this.scene.add(body, shadow, badge);
       const spot: Spot = { target: { type: 'quest', id: q.id }, ...this.stand(mx - q.w * 0.3, my + 52), meshes: [body, badge], hover: 0 };
@@ -220,17 +238,40 @@ export class MapScene {
     g.fillText('World map', 182, 74, 220);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const [ex, ey] = DATA.golang.exit!, x = wx(ex + 95), z = wz(ey - 12), y = this.terrain.heightAt(x, z);
+    const [ex, ey] = this.data.exit!, x = wx(ex + 95), z = wz(ey - 12), y = this.terrain.heightAt(x, z);
     const s = new Sprite(tex, 1.35, 1.1, { order: 100 + ey - 12 }), sh = new Shadow(tex, 1.35, 1.1);
     s.position.set(x, y, z); sh.position.set(x, y + 0.01, z);
     this.scene.add(s, sh);
     this.spots.push({ target: { type: 'exit', id: 0 }, ...this.stand(ex, ey), meshes: [s], hover: 0 });
   }
 
-  refresh(id: number) {
+  /** The name of a place on a ribbon, lying where the design has it: at the foot of the building. */
+  private addName(text: string, nx: number, ny: number) {
+    const c = document.createElement('canvas'), g = c.getContext('2d')!, font = '400 40px Chango, Kanit, sans-serif';
+    g.font = font;
+    const w = Math.ceil(g.measureText(text).width) + 130, h = 92;
+    c.width = w; c.height = h;
+    const color = palettes[this.name].ribbon;
+    g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = '#33201a';
+    const shape = (fill: string, pts: number[][]) => { g.fillStyle = fill; g.beginPath(); pts.forEach(([a, b]) => g.lineTo(a, b)); g.closePath(); g.fill(); g.stroke(); };
+    for (const s of [0, 1]) {
+      const at = (a: number, b: number) => [s ? w - a : a, b];
+      shape(shade(color, [0, 1, 0.72]), [at(4, 28), at(56, 28), at(56, 86), at(4, 86), at(20, 57)]);
+    }
+    shape(color, [[32, 8], [w - 32, 8], [w - 32, 70], [32, 70]]);
+    g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 7; g.strokeText(text, w / 2, 41); g.fillStyle = '#fff6dc'; g.fillText(text, w / 2, 41);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const x = wx(nx), z = wz(ny), s = new Sprite(tex, w / 190, h / 190, { order: 60 });
+    s.position.set(x, this.terrain.heightAt(x, z) + 0.02, z);
+    this.scene.add(s);
+  }
+
+  refresh(id: string) {
     const m = this.monsters.find((n) => n.q.id === id);
     if (!m) return;
-    const p = progress(id), b = drawBadge(id, p.status, m.q.difficulty, p.score);
+    const p = progress(id), b = drawBadge(m.q.no, p.status, m.q.difficulty, p.score);
     (m.badge.material.uniforms.map.value as THREE.Texture).dispose();
     m.badge.swap(b.tex, b.w, b.h);
   }
@@ -308,7 +349,7 @@ export class MapScene {
 
   // ---- battle --------------------------------------------------------------
 
-  setFocus(id: number | null) {
+  setFocus(id: string | null) {
     const m = this.monsters.find((n) => n.q.id === id);
     this.focus = m ? { id: m.q.id, x: m.x, z: m.z - 0.25, dist: 9 } : null;
   }
@@ -324,7 +365,7 @@ export class MapScene {
   }
 
   /** Three hits, then the monster falls to bones and its stars fill in. */
-  async defeat(id: number) {
+  async defeat(id: string) {
     const m = this.monsters.find((n) => n.q.id === id);
     if (!m || m.dead) return;
     this.setFocus(id);
@@ -348,6 +389,7 @@ export class MapScene {
     m.shadow.visible = false;
     m.body.swap(await texture('/assets/mon/bone.webp'), 2.45, 0.8);
     m.body.set('uFlip', 0);
+    m.body.tint();
     m.hurt = 1; this.shake = 1;
     this.burst(m.body.position.x, m.y0 + 0.6, m.body.position.z, 26);
     sfx('win');
@@ -467,7 +509,7 @@ export class MapScene {
       }
     }
     for (const m of this.monsters) {
-      const beat = calm ? 0 : Math.sin(t * 2.1 + m.q.id * 1.7), fly = m.dead ? 0 : (m.q.fly ?? 0) / 100;
+      const beat = calm ? 0 : Math.sin(t * 2.1 + m.q.no * 1.7), fly = m.dead ? 0 : (m.q.fly ?? 0) / 100;
       const { x, z } = m, grow = 1 + m.spot.hover * 0.08;
       m.hurt = Math.max(0, m.hurt - dt * 4);
       m.body.set('uFlash', m.hurt * 0.85);
@@ -475,7 +517,7 @@ export class MapScene {
       m.body.position.set(x + (m.hurt ? Math.sin(t * 60) * 0.06 * m.hurt : 0), y, z);
       const squash = m.dead || fly ? 1 : 1 + beat * 0.022;
       m.body.scale.set((m.body.w * grow) / squash, m.body.h * grow * squash, 1);
-      if (fly && !calm) m.body.rotation.z = Math.sin(t * 1.3 + m.q.id) * 0.06;
+      if (fly && !calm) m.body.rotation.z = Math.sin(t * 1.3 + m.q.no) * 0.06;
       if (m.dead) m.body.rotation.z = 0;
       m.shadow.position.set(x + fly * 0.35, m.y0 + 0.012, z);
       const b = 1 + m.spot.hover * 0.14;
@@ -510,9 +552,9 @@ export class MapScene {
 
   /** Larger scenery as coloured spots for the overview. */
   thickets() {
-    return DATA[this.name].items.filter((i) => /forest|wood|pines|peak|hill|cave|tree|obelisk/.test(i.tex)).map((i) => ({
+    return this.data.items.filter((i) => /forest|wood|pines|peak|hill|cave|tree|obelisk|volcano/.test(i.tex)).map((i) => ({
       x: (i.x + i.w / 2) / area.w, y: (i.base - i.h * 0.25) / area.h, r: i.w / 2.4 / area.w,
-      color: /peak|hill|cave/.test(i.tex) ? (i.tex.startsWith('world') ? '#d99b1c' : '#a9b0b8') : /pines|obelisk|world\/tree/.test(i.tex) ? '#44767a' : '#5d9a45',
+      color: /volcano/.test(i.tex) ? '#7d6a60' : /peak|hill|cave/.test(i.tex) ? shade(i.tex.startsWith('world') ? '#d99b1c' : '#a9b0b8', i.tint) : shade(/pines|obelisk|world\/tree/.test(i.tex) ? '#44767a' : /conifer|cypress|baretree/.test(i.tex) ? '#6f7a48' : '#5d9a45', i.tint),
     }));
   }
 

@@ -30,7 +30,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 #clouds.shut p { visibility: visible; transition: visibility 0s 1.2s; }
 
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-#ui button, #ui input, .mini, #ui a, #layer section, #layer form, .veil, .box, .bar, .menu, .construction { pointer-events: auto; }
+#ui button, #ui input, .mini, #ui a, #layer section, #layer form, .veil, .box, .bar, .menu { pointer-events: auto; }
 .tl, .tr, .bar, .keys { position: absolute; }
 .tl { left: 0; top: 0; transform: scale(var(--s)); transform-origin: 0 0; }
 .tr { right: calc(103px * var(--s)); top: calc(8px * var(--s)); display: flex; gap: 8px; transform: scale(var(--s)); transform-origin: 100% 0; }
@@ -128,6 +128,7 @@ input { width: 100%; height: 39px; padding: 0 12px; font: 400 18px Kanit; color:
 .quest { position: relative; width: 800px; height: 894px; background-size: 100% 100%; transform: scale(min(var(--dialog), 1.1)); animation: drop .35s cubic-bezier(.2, 1.3, .5, 1); filter: drop-shadow(0 24px 30px #0008); }
 .quest.tall { height: 1100px; }
 .quest h2 { position: absolute; left: 134px; top: 64px; font: 500 25px/40px Kanit; color: var(--gold); }
+.quest > .lang { position: absolute; left: 38px; top: 46px; width: 66px; }
 .quest .x { position: absolute; left: 708px; top: 64px; }
 .paper { position: absolute; left: 128px; top: 200px; width: 546px; bottom: 150px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #c9a877 #0000; padding: 2px 4px; }
 .quest.tall .paper { bottom: 118px; }
@@ -188,11 +189,6 @@ button.item:disabled { opacity: .5; }
 .rest li::marker { color: #6d4a30; }
 .me { background: #f1c65a88; }
 .edit { display: grid; gap: 16px; padding: 14px 10px; font-weight: 500; }
-
-.construction { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 26px; background: #fff; }
-.construction h1 { font: 600 34px Kanit; color: #111; }
-.construction img { width: 520px; max-width: 80vw; }
-.construction .plate { margin-top: 20px; font-size: 24px; }
 
 @media (max-width: 760px) { .keys { display: none; } #tip { left: 42%; bottom: 112px; white-space: nowrap; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; } }

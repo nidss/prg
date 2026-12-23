@@ -1,5 +1,5 @@
-import type { LangId } from './data/languages';
-import { MAX_STARS, QUESTS } from './data/quests';
+import { LANGS, type LangId } from './data/languages';
+import { ALL, maxStars, questsOf } from './data/quests';
 
 export type Status = 'new' | 'pending' | 'reject' | 'approve';
 
@@ -14,7 +14,7 @@ export interface Progress {
   dueAt: number;
 }
 
-interface Save { first: string; last: string; signedIn: boolean; coins: number; quests: Record<number, Progress> }
+interface Save { first: string; last: string; signedIn: boolean; coins: number; quests: Record<string, Progress> }
 
 const KEY = 'prior-squad-v1';
 const REVIEW_MS = 5000;
@@ -38,24 +38,23 @@ export function commit() {
   listeners.forEach((fn) => fn());
 }
 
-export const progress = (id: number): Progress =>
+export const progress = (id: string): Progress =>
   (save.quests[id] ??= { status: 'new', hints: 0, answer: '', score: 0, comment: '', rejects: 0, dueAt: 0 });
 
-export const stars = () => QUESTS.reduce((n, q) => n + progress(q.id).score, 0);
+export const stars = (lang: LangId) => questsOf(lang).reduce((n, q) => n + progress(q.id).score, 0);
 
 export function totals(lang: LangId) {
-  if (lang !== 'golang') return { approve: 0, reject: 0, score: 0, success: 0 };
-  const list = QUESTS.map((q) => progress(q.id));
+  const list = questsOf(lang).map((q) => progress(q.id));
   const approve = list.filter((p) => p.status === 'approve').length;
   return {
     approve,
     reject: list.reduce((n, p) => n + p.rejects, 0),
-    score: stars(),
-    success: Math.round((approve / QUESTS.length) * 100),
+    score: stars(lang),
+    success: Math.round((approve / list.length) * 100),
   };
 }
 
-export function buyHint(id: number): boolean {
+export function buyHint(id: string): boolean {
   const p = progress(id);
   if (save.coins < 1 || p.hints >= 2) return false;
   save.coins -= 1;
@@ -70,7 +69,7 @@ export function parseGithub(text: string) {
   return m ? { owner: m[1], repo: m[2] as string | undefined } : null;
 }
 
-export function submit(id: number, answer: string) {
+export function submit(id: string, answer: string) {
   Object.assign(progress(id), { status: 'pending', answer: answer.trim(), dueAt: Date.now() + REVIEW_MS });
   commit();
 }
@@ -79,8 +78,8 @@ export function submit(id: number, answer: string) {
  * Stand-in for the human supervisor in the design. It only checks that the link points
  * at a repository; it does not read the code.
  */
-export function reviewDue(): { id: number; approved: boolean } | null {
-  const q = QUESTS.find((x) => progress(x.id).status === 'pending' && progress(x.id).dueAt <= Date.now());
+export function reviewDue(): { id: string; approved: boolean } | null {
+  const q = ALL.find((x) => progress(x.id).status === 'pending' && progress(x.id).dueAt <= Date.now());
   if (!q) return null;
   const p = progress(q.id);
   const approved = !!parseGithub(p.answer)?.repo;
@@ -100,8 +99,9 @@ export function reviewDue(): { id: number; approved: boolean } | null {
 
 const RIVALS = ['Anya P.', 'Ben K.', 'Chai S.', 'Dao W.', 'Ekk T.', 'Fah N.', 'Gun R.', 'Ing M.', 'Jay L.', 'Kao B.', 'Lek C.', 'Mint J.'];
 /** Sample opponents, spread evenly over the score range. */
-export function ranking() {
-  const list = RIVALS.map((name, i) => ({ name, score: Math.round((MAX_STARS * (12 - i)) / 13 * 2) / 2, me: false }));
-  list.push({ name: `${save.first} ${save.last}`.trim(), score: stars(), me: true });
+export function ranking(lang: LangId) {
+  const turn = LANGS.findIndex((l) => l.id === lang), n = RIVALS.length, top = maxStars(lang);
+  const list = RIVALS.map((_, i) => ({ name: RIVALS[(i + turn * 5) % n], score: Math.round((top * (12 - i)) / 13 * 2) / 2, me: false }));
+  list.push({ name: `${save.first} ${save.last}`.trim(), score: stars(lang), me: true });
   return list.sort((a, b) => b.score - a.score || Number(b.me) - Number(a.me));
 }

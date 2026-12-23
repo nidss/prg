@@ -18,9 +18,6 @@ export const LANGS: Lang[] = [
   { id: 'vb', name: 'Visual Basic' },
 ];
 
-/** Languages whose quest map is playable. */
-export const OPEN: LangId[] = ['golang'];
-
 const WITH_ICON: LangId[] = ['golang', 'java', 'kotlin', 'swift', 'php', 'perl', 'python'];
 export const langIcon = (id: LangId) =>
   WITH_ICON.includes(id)

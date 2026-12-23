@@ -46,17 +46,28 @@ const vert = /* glsl */ `
 const frag = /* glsl */ `
   uniform sampler2D map;
   uniform float uFlash, uOpacity, uFoot, uFlip;
+  uniform vec4 uTint; // hue turn, saturation, brightness, and whether only green parts change
+  uniform float uTinted;
   varying vec2 vUv;
   void main() {
     vec4 c = texture2D(map, vec2(mix(vUv.x, 1. - vUv.x, uFlip), vUv.y));
     if (c.a < .01) discard;
+    if (uTinted > .5) {
+      vec3 s = pow(c.rgb, vec3(1. / 2.2)), k = vec3(.57735), g = vec3((s.r + s.g + s.b) / 3.);
+      vec3 turned = s * cos(uTint.x) + cross(k, s) * sin(uTint.x) + k * dot(k, s) * (1. - cos(uTint.x));
+      float m = mix(1., clamp((s.g - s.r + .02) / .08, 0., 1.), uTint.w);
+      c.rgb = pow(clamp(mix(s, (g + (turned - g) * uTint.y) * uTint.z, m), 0., 1.), vec3(2.2));
+    }
     c.rgb *= mix(1. - uFoot, 1., smoothstep(0., .3, vUv.y));
     c.rgb = mix(c.rgb, vec3(1.), uFlash);
     gl_FragColor = vec4(c.rgb, c.a * uOpacity);
     #include <colorspace_fragment>
   }`;
 
-export interface SpriteOptions { sway?: number; order?: number; foot?: number; flip?: boolean; opacity?: number }
+/** Hue turn in degrees, saturation, brightness, and 1 to change only the green parts. */
+export type Tint = number[];
+
+export interface SpriteOptions { sway?: number; order?: number; foot?: number; flip?: boolean; opacity?: number; tint?: Tint }
 
 export class Sprite extends THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   constructor(tex: THREE.Texture, public w: number, public h: number, o: SpriteOptions = {}) {
@@ -64,14 +75,19 @@ export class Sprite extends THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial
       vertexShader: vert, fragmentShader: frag, transparent: true, depthTest: false, depthWrite: false,
       uniforms: {
         map: { value: tex }, uTime: clock, uSway: { value: calm ? 0 : o.sway ?? 0 }, uPhase: { value: Math.random() * 6.3 },
-        uFlash: { value: 0 }, uOpacity: { value: o.opacity ?? 1 }, uFoot: { value: o.foot ?? 0 }, uFlip: { value: o.flip ? 1 : 0 },
+        uFlash: { value: 0 }, uOpacity: { value: o.opacity ?? 1 }, uFoot: { value: o.foot ?? 0 }, uFlip: { value: o.flip ? 1 : 0 }, uTint: { value: new THREE.Vector4() }, uTinted: { value: 0 },
       },
     }));
+    this.tint(o.tint);
     this.scale.set(w, h, 1);
     this.rotation.x = -LEAN;
     this.renderOrder = o.order ?? 0;
   }
   set(name: 'uFlash' | 'uOpacity' | 'uFoot' | 'uFlip', v: number) { this.material.uniforms[name].value = v; }
+  tint(t?: Tint) {
+    this.material.uniforms.uTinted.value = t ? 1 : 0;
+    if (t) this.material.uniforms.uTint.value.set((t[0] * Math.PI) / 180, t[1], t[2], t[3] ?? 0);
+  }
   swap(tex: THREE.Texture, w: number, h: number) {
     this.material.uniforms.map.value = tex;
     this.w = w; this.h = h;

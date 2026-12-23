@@ -220,9 +220,6 @@ for n, x, y in [('python', 4074, -3391), ('blank', 2929, -3392)]:
 c = pg(516, -3072, 1564, 839).astype(np.float32).min(2)
 al = cv2.GaussianBlur(cv2.resize(np.clip((c - 230) / 23, 0, 1), None, fx=2.6, fy=2.6, interpolation=cv2.INTER_CUBIC), (0, 0), 1.5)
 save(UI + 'clouds.webp', np.full(al.shape + (3,), 255, np.uint8), al)
-cat = pg(2769 + 700, -8004 + 500, 520, 160)
-g = cv2.GaussianBlur(cv2.resize(cat.min(2).astype(np.float32), None, fx=6, fy=6, interpolation=cv2.INTER_CUBIC), (0, 0), 3)
-save(UI + 'cat.webp', np.repeat((np.clip((g - 105) / 45, 0, 1) * 255).astype(np.uint8)[..., None], 3, 2))
 
 # --- home -----------------------------------------------------------------
 home = rd(F + 'home.png')

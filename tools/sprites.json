@@ -506,5 +506,41 @@
 "golang/label-city": [
 92,
 53
+],
+"extra/baretree1": [
+104,
+100
+],
+"extra/baretree2": [
+92,
+88
+],
+"extra/baretree3": [
+116,
+104
+],
+"extra/volcano": [
+430,
+350
+],
+"extra/conifer": [
+64,
+112
+],
+"extra/cypress": [
+40,
+96
+],
+"extra/flame": [
+34,
+52
+],
+"extra/crystal1": [
+92,
+108
+],
+"extra/crystal2": [
+118,
+74
 ]
 }

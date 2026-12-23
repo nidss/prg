@@ -45,7 +45,7 @@ export class Walk {
       g.drawImage(b.img, 0, b.img.height * (1 - p), b.img.width, b.img.height * p, 0, 0, b.w / CELL, (b.h * p) / CELL);
     }
     const solid = g.getImageData(0, 0, GW, GH).data;
-    const bad = (x: number, y: number) => land.get('water', x, y) > 0.35 || solid[(y * GW + x) * 4 + 3] > 110;
+    const bad = (x: number, y: number) => land.get('water', x, y) > 0.35 || land.get('lava', x, y) > 0.35 || solid[(y * GW + x) * 4 + 3] > 110;
     for (let y = 3; y < GH - 2; y++) for (let x = 2; x < GW - 2; x++) {
       const near = bad(x, y) || bad(x - 1, y) || bad(x + 1, y) || bad(x, y - 1) || bad(x, y + 1);
       if (!near || this.on(x * CELL + 5, y * CELL + 5, 6)) this.free[y * GW + x] = 1;

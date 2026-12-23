@@ -1,5 +1,5 @@
-import { LANGS, OPEN, langIcon, type LangId } from './data/languages';
-import { MAX_STARS, QUESTS } from './data/quests';
+import { LANGS, langIcon, type LangId } from './data/languages';
+import { maxStars, quest } from './data/quests';
 import { buyHint, commit, onChange, parseGithub, progress, ranking, save, stars, submit, totals } from './state';
 import { sfx } from './sfx';
 
@@ -13,9 +13,9 @@ interface Hooks {
   go(to: 'home' | 'world' | LangId): void;
   signIn(): void;
   signOut(): void;
-  focusQuest(id: number | null): void;
-  refreshQuest(id: number): void;
-  visit(id: number): void;
+  focusQuest(id: string | null): void;
+  refreshQuest(id: string): void;
+  visit(id: string): void;
   enter(): void;
 }
 
@@ -26,7 +26,7 @@ export class UI {
   modal = false;
   private root = document.querySelector<HTMLElement>('#ui')!;
   private at: 'home' | 'world' | LangId = 'home';
-  private quest: number | null = null;
+  private quest: string | null = null;
   private side: string | null = null;
   private page = 0;
   private toastTimer = 0;
@@ -55,25 +55,23 @@ export class UI {
       <button class="plate play" data-act="signin">PLAY</button></div></div><div class="tl"><img class="brand" src="${img('logo')}" alt=""></div>`);
   }
 
-  showMap(at: 'world' | LangId, construction: boolean) {
+  showMap(at: 'world' | LangId) {
     this.at = at;
     const world = at === 'world';
     this.set('base', `
-      ${construction ? `<div class="construction"><h1>Under Construction</h1><img src="${img('cat')}" alt="A cat asleep on the job">
-        <button class="plate" data-act="world">Back to map</button></div>` : ''}
       <div class="tl hud"><img class="avatar" src="${img('avatar')}" alt="">
         <div class="pill" style="background-image:url(${img('pill-map')})">${nameOf(at)}</div>
         <div class="pill two" style="background-image:url(${img('pill-user')})"><span data-first></span></div>
         <button class="ib down" data-act="menu" aria-label="Choose a map" title="Choose a map"><img src="${img('btn-down')}" alt=""></button>
         <nav class="menu" hidden>${[...(world ? [] : ['world']), ...LANGS.map((l) => l.id).filter((l) => l !== at)]
           .map((l) => `<button data-act="${l === 'world' ? 'world' : 'lang:' + l}">${l === 'world' ? 'World map' : nameOf(l)}</button>`).join('')}</nav></div>
-      <div class="tr">${OPEN.includes(at as LangId) ? `<div class="count star" style="background-image:url(${img('count-star')})"><span data-stars></span></div>` : ''}
+      <div class="tr">${!world ? `<div class="count star" style="background-image:url(${img('count-star')})"><span data-stars></span></div>` : ''}
         <div class="count" style="background-image:url(${img('count-coin')})"><span data-coins></span></div></div>
       <aside class="bar" style="background-image:url(${img('sidebar')})">
         ${btn('world', 'btn-home', 'World map')}${btn('side:info', 'btn-user', 'Info')}${btn('side:rank', 'btn-rank', 'Leaderboard')}${btn('side:quest', 'btn-quest', 'Quest')}
         <img class="brand" src="${img('logo')}" alt="">${btn('logout', 'btn-logout', 'Log out', 'logout')}</aside>
-      ${construction ? '' : `<canvas class="mini" width="240" height="${world ? 150 : 160}" title="Click to walk there"></canvas>
-      <p class="keys">${world ? 'Walk to a town to enter it' : 'Walk up to a monster to take its quest'}. <b>WASD</b> or <b>click</b> walk, <b>Shift</b> run, <b>drag</b> look around, <b>scroll</b> zoom, <b>M</b> sound</p>`}`);
+      <canvas class="mini" width="240" title="Click to walk there"></canvas>
+      <p class="keys">${world ? 'Walk to a town to enter it' : 'Walk up to a monster to take its quest'}. <b>WASD</b> or <b>click</b> walk, <b>Shift</b> run, <b>drag</b> look around, <b>scroll</b> zoom, <b>M</b> sound</p>`);
     this.counters();
   }
 
@@ -81,13 +79,13 @@ export class UI {
     const put = (s: string, v: string) => { const el = this.$(s); if (el) el.textContent = v; };
     put('[data-first]', save.first || 'Player');
     put('[data-coins]', String(save.coins));
-    put('[data-stars]', `${stars()}/${MAX_STARS}`);
+    put('[data-stars]', this.at === 'home' || this.at === 'world' ? '' : `${stars(this.at)}/${maxStars(this.at)}`);
   }
 
   prompt(t: { type: string; id: string | number } | null) {
     const el = this.$('#tip')!;
     el.hidden = !t;
-    if (t) el.innerHTML = t.type === 'exit' ? '<kbd>Enter</kbd> Back to the world map' : t.type === 'town' ? `<kbd>Enter</kbd> Enter ${nameOf(String(t.id))}` : `<kbd>Enter</kbd> Quest ${t.id}: ${QUESTS[Number(t.id) - 1].name}`;
+    if (t) el.innerHTML = t.type === 'exit' ? '<kbd>Enter</kbd> Back to the world map' : t.type === 'town' ? `<kbd>Enter</kbd> Enter ${nameOf(String(t.id))}` : `<kbd>Enter</kbd> Quest ${quest(String(t.id)).no}: ${quest(String(t.id)).name}`;
   }
 
   tilt(x: number, y: number) {
@@ -143,7 +141,7 @@ export class UI {
       case 'side': if (this.side === arg) return this.closeAll(); this.page = 0; return this.openSide(arg!);
       case 'page': this.page += Number(arg); return this.openSide(this.side!);
       case 'enter': return this.hooks.enter();
-      case 'visit': this.closeAll(); return this.hooks.visit(Number(arg));
+      case 'visit': this.closeAll(); return this.hooks.visit(arg!);
       case 'hint': return progress(this.quest!).hints >= 2 ? undefined : this.ask('Get 1 Hint when redeem 1 Coin', 'buy');
       case 'buy': {
         if (!buyHint(this.quest!)) { sfx('no'); return this.say('Insufficient coin to redeem'); }
@@ -214,8 +212,8 @@ export class UI {
 
   // ---- quest dialog --------------------------------------------------------
 
-  openQuest(id: number, typed = '') {
-    const q = QUESTS[id - 1], p = progress(id), [glyph, label] = STATUS[p.status];
+  openQuest(id: string, typed = '') {
+    const q = quest(id), p = progress(id), [glyph, label] = STATUS[p.status];
     const open = p.status === 'new' || p.status === 'reject';
     this.quest = id; this.side = null; this.modal = true;
     const tall = open && p.hints + (p.comment ? 1 : 0) > 1;
@@ -223,15 +221,15 @@ export class UI {
     const full = Math.floor(q.difficulty), half = q.difficulty % 1 > 0;
     const got = p.status === 'approve' ? `<span class="got">Score ${p.score}/${q.difficulty}</span>` : '';
     const link = `https://${p.answer.replace(/^https?:\/\//i, '')}`;
-    this.set('layer', `<div class="veil"></div><div class="center"><section class="quest ${tall ? 'tall' : ''}" role="dialog" aria-modal="true" aria-label="Quest ${id}"
+    this.set('layer', `<div class="veil"></div><div class="center"><section class="quest ${tall ? 'tall' : ''}" role="dialog" aria-modal="true" aria-label="Quest ${q.no}"
         style="background-image:url(${img(tall ? 'panel-quest-tall' : 'panel-quest')})">
-      <h2>${id} : ${q.name}</h2>${open ? '' : `<div class="x">${btn('close', 'btn-close', 'Close')}</div>`}
+      ${q.lang === 'golang' ? '' : langIcon(q.lang)}<h2>${q.no} : ${q.name}</h2>${open ? '' : `<div class="x">${btn('close', 'btn-close', 'Close')}</div>`}
       <div class="paper">
         <div class="meta"><span>Status: <b class="s-${p.status}">${glyph}</b> ${label}</span>
           <span>Difficulty: <i class="st">${'★'.repeat(full)}</i>${half ? '<i class="st half">★</i>' : ''}</span>${got}
           ${open ? `<span class="hearts">${[0, 1].map((i) => `<button data-act="hint" ${i < p.hints ? 'disabled' : ''} aria-label="Buy a hint" title="Hint"><img src="${img('heart')}" alt=""></button>`).join('')}</span>` : ''}</div>
-        <p>${q.detail}</p>
-        <h3>Requirements</h3><ul>${q.must.map((m) => `<li>${m}</li>`).join('')}</ul>
+        <p>${esc(q.detail)}</p>
+        <h3>Requirements</h3><ul>${q.must.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
         ${p.hints && open ? `<h3 class="hint">Hint</h3><ol>${q.hints.slice(0, p.hints).map((h) => `<li>${esc(h)}</li>`).join('')}</ol>` : ''}
         ${p.answer && !open ? `<h3>Your answer</h3><p><a href="${esc(link)}" target="_blank" rel="noreferrer noopener">${esc(p.answer)}</a></p>` : ''}
         ${p.status === 'pending' ? '<p class="wait">Your answer is being reviewed. You can close this and keep playing.</p>' : ''}
@@ -260,14 +258,10 @@ export class UI {
       body = langs.map((l) => { const t = totals(l.id); return `<button class="item" data-act="lang:${l.id}">${langIcon(l.id)}<p><i class="meter"><i style="width:${t.success}%"></i></i>Success: <b>${t.success}%</b><br>Total score: <b>${t.score}</b></p></button>`; }).join('');
     } else if (kind === 'rank') {
       title = 'LEADERBOARD';
-      const mine = ranking().findIndex((r) => r.me) + 1;
-      body = langs.map((l) => {
-        const on = OPEN.includes(l.id);
-        return `<button class="item rank" ${on ? 'data-act="side:golang"' : 'disabled'}>${langIcon(l.id)}<p>Your Rank<strong>${on ? mine : '–'}</strong></p>${on ? '<span class="go">▸</span>' : ''}</button>`;
-      }).join('');
-    } else if (kind === 'golang') {
-      title = 'GOLANG'; pages = 1;
-      const list = ranking();
+      body = langs.map((l) => `<button class="item rank" data-act="side:${l.id}">${langIcon(l.id)}<p>Your Rank<strong>${ranking(l.id).findIndex((r) => r.me) + 1}</strong></p><span class="go">▸</span></button>`).join('');
+    } else if (kind !== 'edit') {
+      title = nameOf(kind).toUpperCase(); pages = 1;
+      const list = ranking(kind as LangId);
       head = `Your Rank : ${list.findIndex((r) => r.me) + 1}`;
       left = btn('side:rank', 'btn-prev', 'Back');
       body = `<div class="podium">${list.slice(0, 3).map((r, i) => `<div class="${r.me ? 'me' : ''}"><span class="face">${esc(r.name[0] ?? '?')}</span><p>${esc(r.name)}<b class="pts">${r.score}</b></p><img src="${img(`medal-${i + 1}`)}" alt="Rank ${i + 1}"></div>`).join('')}</div><hr>
