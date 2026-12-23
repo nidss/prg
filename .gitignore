@@ -4,3 +4,5 @@ __pycache__
 .DS_Store
 # Raw Figma renders: input for tools/*.py only, not needed to build or play
 tools/src
+# Blender scenes, written by the scripts in tools/blender
+tools/blender/files
