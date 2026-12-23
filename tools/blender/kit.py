@@ -13,6 +13,12 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 OUT = os.path.join(ROOT, 'public', 'models')
 
 
+SHINE = {}   # colour -> 0 (matte) to 1 (metal); kept as what is missing from the alpha of a vertex
+def lit(c):
+    """Mark a colour as a lamp: the game shows it at full strength, even in shade."""
+    SHINE[c] = 1.; return c
+
+
 def rgb(c):
     """'#rrggbb' or a tuple, as linear colour."""
     if not isinstance(c, str): return np.array(c[:3], float)
@@ -150,7 +156,7 @@ class Model:
         zs = [v.co.z for v in verts]; z0, z1 = min(zs), max(zs)
         for v in verts:
             cc = c if t is None else c + (t - c) * ((v.co.z - z0) / max(1e-6, z1 - z0))
-            v[self.col] = (*cc, 1)
+            v[self.col] = (*cc, 1 - (SHINE.get(color, 0) if isinstance(color, str) else 0))
             if bone: v[self.wgt][self._bone(bone)] = 1.
         for f in {f for v in verts for f in v.link_faces}: f.smooth = smooth
         return verts
@@ -228,7 +234,7 @@ class Model:
                     if r[0] is not None: hit += c * (1 - r[3] / ao_len)
                     elif floor and d.z < 0 and o.z / -d.z < ao_len: hit += c * (1 - max(0, o.z) / -d.z / ao_len) * .7
                 k = 1 - ao * hit / tot
-                c = v[self.col]; v[self.col] = (c[0] * k, c[1] * k * .985 + 0, c[2] * (k + (1 - k) * .12), 1)
+                c = v[self.col]; k = k if c[3] > .01 else 1; v[self.col] = (c[0] * k, c[1] * k * .985, c[2] * (k + (1 - k) * .12), c[3])
         if self.facet:   # one flat colour to a facet
             for f in bm.faces:
                 if not f.smooth and len(f.verts) == 3:
@@ -239,7 +245,7 @@ class Model:
             for f in bm.faces:
                 if f.smooth: continue
                 j = 1 + rng.uniform(-jitter, jitter)
-                for v in f.verts: c = v[self.col]; v[self.col] = (c[0] * j, c[1] * j, c[2] * j, 1)
+                for v in f.verts: c = v[self.col]; v[self.col] = (c[0] * j, c[1] * j, c[2] * j, c[3])
         me = bpy.data.meshes.new(self.name); bm.to_mesh(me); bm.free()
         me.materials.append(material()); me.color_attributes.active_color_name = 'Col'; me.color_attributes.render_color_index = 0
         ob = bpy.data.objects.new(self.name, me); bpy.context.scene.collection.objects.link(ob)
@@ -276,7 +282,7 @@ def skeleton(name, bones):
 FPS = 30
 # Parts that trail behind what carries them: bone name start -> (how much, swings per second)
 SOFT = {'tail': (.5, 2.6), 't1': (.45, 2.6), 't2': (.55, 2.4), 't3': (.6, 2.2), 'ear': (.6, 3), 'cape': (.6, 2.4), 'cap': (.4, 3.2), 'head': (.22, 4), 'fore': (.3, 4.5), 'hand': (.35, 5), 'claw': (.35, 4), 'wb': (.4, 2.6), 'top': (.4, 3)}
-LOOPS = ('idle', 'walk', 'run', 'guard')
+LOOPS = ('idle', 'walk', 'run', 'guard', 'box')
 
 
 def soften(rig, frames, loop):

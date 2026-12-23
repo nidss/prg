@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { kit, paint, shape, time } from './models';
+import { nearest, off } from './plans';
 import { ZONES, type Zone } from './zones';
 
 // The land: x runs west to east, z runs north (minus) to south (plus). One unit is about a metre.
@@ -7,11 +8,11 @@ export const X = 82, Z0 = -126, Z1 = 88;
 const PX = 115, PZ0 = -160, PZ1 = 122;             // the ground goes on past the edge you can reach
 export const TOWN = { x: 36, z0: 18, z1: 82 };
 export const ARENA = { x: 0, z: -102, r: 17 };
-export const PORTAL = { x: -27, z: 50 };
 /** The town whose land is loaded. */
 export let zone: Zone = ZONES[0];
-export const FOUNTAIN = { x: 0, z: 50 };
-const WATER = -0.75;
+const RAD = Math.PI / 180, WATER = -0.75;
+/** The way to other towns, and a place in front of it. */
+export const PORTAL = { get x() { return zone.town.portal[0]; }, get z() { return zone.town.portal[1]; }, get turn() { return zone.town.portal[2] * RAD; }, front: (d: number): [number, number] => [PORTAL.x + Math.sin(PORTAL.turn) * d, PORTAL.z + Math.cos(PORTAL.turn) * d] };
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -42,6 +43,7 @@ function shore(x: number, z: number) {
   let d = zone.river ? Math.abs(z - riverZ(x)) - 4.4 : 99;
   for (const [a, b, r] of zone.ponds) if (r) d = Math.min(d, Math.hypot(x - a, z - b) + (noise(x * 0.3, z * 0.3) - 0.5) * 2.4 - r);
   if (zone.coast) d = Math.min(d, zone.coast + Math.sin(z * 0.07) * 4 + Math.sin(z * 0.19) * 1.5 - x);
+  if (zone.town.water.length && z > 12) d = Math.min(d, nearest(zone.town.water, x, z));
   return d;
 }
 /** How far inside the land you can walk on; the sea side has no cliffs. */
@@ -59,6 +61,7 @@ function ground(x: number, z: number) {
 export function height(x: number, z: number) {
   const b = Math.abs(z - bridge);
   if (zone.river && Math.abs(x) < 2.2 && b < 6.1) return Math.max(ground(x, z), 1.3 * 1.15 * (1 - (b / 6) ** 2) + 0.14);
+  if (onDeck(x, z)) return Math.max(ground(x, z), 0.16);
   return ground(x, z);
 }
 
@@ -94,7 +97,7 @@ const clear = (ax: number, az: number, bx: number, bz: number) => {
   return true;
 };
 
-const cost = new Float32Array(W * H), from = new Int32Array(W * H), mark = new Uint32Array(W * H);
+const cost = new Float32Array(W * H), from = new Int32Array(W * H), mark = new Uint32Array(W * H), shut = new Uint32Array(W * H);
 let visit = 0;
 /** Shortest way between two points around obstacles, as corners to walk to. Empty when there is none. */
 export function route(ax: number, az: number, bx: number, bz: number): [number, number][] {
@@ -124,11 +127,12 @@ export function route(ax: number, az: number, bx: number, bz: number): [number, 
       for (let i = 0; i < pts.length;) { let j = Math.min(pts.length - 1, i + 60); while (j > i && !clear(x, z, ...pts[j])) j--; out.push(pts[j]); [x, z] = pts[j]; i = j + 1; }
       return out;
     }
+    if (shut[c] === visit) continue; shut[c] = visit;
     const cx = c % W, cz = Math.floor(c / W);
     for (let dx = -1; dx < 2; dx++) for (let dz = -1; dz < 2; dz++) {
       const nx = cx + dx, nz = cz + dz; if ((!dx && !dz) || nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
       const n = nz * W + nx; if (solid[n] || (dx && dz && (solid[cz * W + nx] || solid[nz * W + cx]))) continue;
-      const g = cost[c] + (dx && dz ? 1.414 : 1);
+      if (shut[n] === visit) continue; const g = Math.fround(cost[c] + (dx && dz ? 1.414 : 1));
       if (mark[n] !== visit || g < cost[n]) { mark[n] = visit; cost[n] = g; from[n] = c; push(g + guess(n), n); }
     }
   }
@@ -142,31 +146,45 @@ function put(name: string, x: number, z: number, r = 0, s = 1, y?: number) { (sp
 const building = (name: string, x: number, z: number, r: number, w: number, d: number, high: number) => { put(name, x, z, r); stamp(x, z, w, d, r, high); };
 const { PI } = Math;
 
-/** Turn a front towards a point. */
-const facing = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
-function homes(): [string, number, number, number][] {
-  if (zone.plan === 'ring') {
-    const kinds = ['house_a', 'house_b', 'house_c', 'house_b', 'house_a', 'house_b', 'house_a', 'house_c'], out: [string, number, number, number][] = [];
-    [32, 62, 118, 148, 212, 242, 298, 328].forEach((d, i) => { const a = d / 180 * PI, x = Math.cos(a) * 19.5, z = 50 + Math.sin(a) * 19.5; out.push([kinds[i], x, z, facing(x, z, 0, 50)]); });
-    [[28, 27], [-28, 27], [28, 73], [-28, 73], [31, 39], [31, 61], [-31, 37], [-31, 63]].forEach(([x, z], i) => out.push([kinds[(i + 1) % 8], x, z, facing(x, z, 0, 50)]));
-    return out;
-  }
-  if (zone.plan === 'street') {
-    const out: [string, number, number, number][] = [];
-    [-30, -21.5, -13, 13, 21.5, 30].forEach((x, i) => { out.push([['house_b', 'house_a', 'house_c', 'house_a', 'house_b', 'house_a'][i], x, 28, 0], [['house_a', 'house_c', 'house_b', 'house_b', 'house_a', 'house_c'][i], x, 71.5, PI]); });
-    out.push(['house_a', 30, 44, -PI / 2], ['house_b', 30, 55, -PI / 2], ['house_c', 22, 57, PI], ['house_b', -19, 58, PI]);
-    return out;
-  }
-  return ([['house_a', -17, 27, 1], ['house_b', -17, 35.5, 1], ['house_c', -18.5, 61, 1], ['house_b', -17, 70, 1], ['house_c', 17, 35, -1], ['house_a', 17, 26.5, -1], ['house_b', 18, 61, -1], ['house_a', 17, 70, -1],
-    ['house_b', -29, 28, 1], ['house_a', -29, 37, 1], ['house_c', -29, 64, 1], ['house_a', -29, 73, 1], ['house_a', 29, 28, -1], ['house_c', 29, 37.5, -1], ['house_a', 29, 63, -1], ['house_b', 29, 72, -1]] as const).map(([n, x, z, s]) => [n, x, z, s * PI / 2]);
-}
+/** How far a point is off the town's streets; below zero is on one. */
+const kerb = (x: number, z: number) => nearest(zone.town.streets, x, z);
 /** How sure it is that a point in town is a street, 0 to 1. */
-function street(x: number, z: number) {
-  let p = Math.max(smooth(4.6, 4.1, Math.abs(x)) * smooth(68, 67, z), smooth(12.5, 12, Math.hypot(x, z - 50)), smooth(2.7, 2.2, Math.abs(z - 50)) * smooth(30, 29, Math.abs(x)));
-  if (zone.plan === 'square') p = Math.max(p, smooth(1.6, 1.2, Math.abs(Math.abs(x) - 23.3)) * smooth(26, 27, z) * smooth(75, 74, z));
-  if (zone.plan === 'ring') p = Math.max(p, smooth(1.5, 1.1, Math.abs(Math.hypot(x, z - 50) - 24.6)) * smooth(74, 72, z));
-  if (zone.plan === 'street') p = Math.max(p, smooth(1.9, 1.5, Math.abs(z - 34)) * smooth(33, 32, Math.abs(x)), smooth(1.9, 1.5, Math.abs(z - 65)) * smooth(33, 32, Math.abs(x)));
-  return p;
+const street = (x: number, z: number) => smooth(0.2, -0.2, kerb(x, z));
+/** A walkway over a canal: where a point is along and across it. */
+const onDeck = (x: number, z: number, long = 4.5, wide = 2.1) => zone.town.decks.some(([a, b, turn]) => { const c = Math.cos(turn * RAD), s = Math.sin(turn * RAD), u = (x - a) * c - (z - b) * s, v = (x - a) * s + (z - b) * c; return Math.abs(u) < long && Math.abs(v) < wide; });
+/** Open places on the streets, for people out on a walk. */
+export let walks: [number, number][] = [];
+
+/** Lamps along both sides of the streets, turned to the light they give. */
+function lamps(ok: (x: number, z: number) => boolean) {
+  const set: [number, number][] = [], one = (x: number, z: number, nx: number, nz: number) => {
+    if (Math.abs(x) > 35 || z < 19 || z > 81 || kerb(x, z) < 0.25 || !ok(x, z) || set.some(([a, b]) => Math.hypot(a - x, b - z) < 6)) return;
+    set.push([x, z]); building('lamp', x, z, Math.atan2(-nz, nx), 0.3, 0.3, 0);
+  };
+  for (const s of zone.town.streets) {
+    if (s.at === 'line') for (let i = 1, run = 3; i < s.pts.length; i++) {
+      const [ax, az] = s.pts[i - 1], [bx, bz] = s.pts[i], l = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / l, dz = (bz - az) / l, o = s.half + 0.55;
+      for (; run < l; run += 4.4) { const k = Math.round(run / 4.4 + i) % 2 ? 1 : -1, x = ax + dx * run, z = az + dz * run; one(x - dz * o * k, z + dx * o * k, dz * k, -dx * k); }
+      run -= l;
+    }
+    if (s.at === 'disc' || s.at === 'ring') for (const [r, k] of s.at === 'disc' ? [[s.r + 0.55, -1]] : [[s.r + s.half + 0.55, -1], [s.r - s.half - 0.55, 1]]) for (let i = 0, n = Math.round((r * 6.28) / 7.4); i < n; i++) { const a = ((i + 0.5) / n) * 6.283, c = Math.cos(a), q = Math.sin(a); one(s.x + c * r, s.z + q * r, c * k, q * k); }
+  }
+}
+
+/** A railing that follows the edge of the town's water. */
+function rails() {
+  const { water } = zone.town;
+  for (const s of water) {
+    const far = 1.45, grad = (x: number, z: number) => { const e = 0.05, u = off(s, x + e, z) - off(s, x - e, z), v = off(s, x, z + e) - off(s, x, z - e), l = Math.hypot(u, v) || 1; return [u / l, v / l]; };
+    let x = 0, z = 0;
+    if (s.at === 'disc' || s.at === 'ring') { x = s.x + s.r + far; z = s.z; } else if (s.at === 'box') { x = (s.x0 + s.x1) / 2; z = s.z1 + far; } else { x = (s.pts[0][0] + s.pts[1][0]) / 2; z = (s.pts[0][1] + s.pts[1][1]) / 2; const d = [s.pts[1][0] - s.pts[0][0], s.pts[1][1] - s.pts[0][1]], l = Math.hypot(d[0], d[1]); x -= (d[1] / l) * (s.half + far); z += (d[0] / l) * (s.half + far); }
+    const sx = x, sz = z, step = () => { const [u, v] = grad(x, z); x -= v; z += u; const [p, q] = grad(x, z), d = off(s, x, z) - far; x -= p * d; z -= q * d; };
+    for (let i = 0; i < 160 && !(i > 2 && Math.hypot(x - sx, z - sz) < 1.2); i++) {
+      step(); const [u, v] = grad(x, z);
+      if (Math.abs(x) < 35.4 && z > 19 && z < 81.4 && nearest(water, x, z) > far - 0.2 && !onDeck(x, z, 5.4, 2.9)) building('rail', x, z, Math.atan2(-u, -v), 2.02, 0.2, 0);
+      step();
+    }
+  }
 }
 
 function layout() {
@@ -176,35 +194,43 @@ function layout() {
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const x = -X + (i + 0.5) * CELL, z = Z0 + (j + 0.5) * CELL, b = zone.river ? Math.abs(z - bridge) : 99;
     const deck = Math.abs(x) < 1.75 && b < 7;
-    if (shore(x, z) < 0.5 && !deck) solid[j * W + i] = 1;
+    if (shore(x, z) < 0.5 && !deck && !onDeck(x, z, 4.6, 1.65)) solid[j * W + i] = 1;
+    if (onDeck(x, z, 4.5, 2.4) && !onDeck(x, z, 4.6, 1.65)) solid[j * W + i] = 1;
     if (b < 6.6 && Math.abs(x) > 1.75 && Math.abs(x) < 2.7) solid[j * W + i] = 1;
     if (inside(x, z) < 1.5) solid[j * W + i] = 1;
   }
   if (zone.river) put('bridge', 0, bridge, PI / 2, 1, 0);
   // walls
-  const { x: tx, z0, z1 } = TOWN;
-  building('gate', 0, z0, 0, 0, 0, 0);
-  for (const s of [-1, 1]) stamp(s * 3.6, z0, 2.4, 2.4, 0.0001, 6.5);
-  for (let x = 8; x <= 32; x += 8) for (const s of [-1, 1]) building('wall', s * x, z0, 0, 8, 1, 3.8);
-  for (let x = -32; x <= 32; x += 8) building('wall', x, z1, 0, 8, 1, 3.8);
-  for (let z = z0 + 4; z < z1; z += 8) for (const s of [-1, 1]) building('wall', s * tx, z, PI / 2, 8, 1, 3.8);
-  for (const s of [-1, 1]) for (const z of [z0, z1, (z0 + z1) / 2]) building('turret', s * tx, z, 0, 3.7, 3.7, 7);
+  const t = zone.town, { z0 } = TOWN;
+  put('gate', 0, z0); for (const s of [-1, 1]) stamp(s * 3.6, z0, 2.4, 2.4, 0.0001, 6.5);
+  for (const run of t.walls) for (let i = 1; i < run.length; i++) {
+    const [ax, az] = run[i - 1], [bx, bz] = run[i], l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(l / 8)), s = l / n / 8, r = Math.atan2(az - bz, bx - ax);
+    for (let k = 0; k < n; k++) { const x = ax + ((bx - ax) * (k + 0.5)) / n, z = az + ((bz - az) * (k + 0.5)) / n; put('wall', x, z, r, s); stamp(x, z, 8 * s, 1, r || 0.0001, 3); }
+  }
+  for (const [x, z] of t.turrets) building('turret', x, z, 0, 2.8, 2.8, 5);
   // the town
-  building('hall', 0, 73, PI, 11, 7.6, 9);
-  building('fountain', FOUNTAIN.x, FOUNTAIN.z, 0, 5, 5, 0); stamp(FOUNTAIN.x, FOUNTAIN.z, 2, 2, 0, 4.4);
-  for (const [n, x, z, r] of homes()) building(n, x, z, r, n === 'house_c' ? 4.9 : 4.2, n === 'house_b' ? 4 : 3.8, n === 'house_b' ? 6 : 4.4);
-  building('stall_red', -9.5, 41.5, 0.5, 2.7, 1.8, 0); building('stall_blue', 9.5, 41.5, -0.5, 2.7, 1.8, 0); building('stall_red', 10.5, 58, PI + 0.6, 2.7, 1.8, 0); building('stall_blue', -10.5, 58, PI - 0.6, 2.7, 1.8, 0);
-  building('board', 6.2, 25, -PI / 2, 2.4, 0.5, 0); building('signpost', 4.6, 13.5, PI, 0.4, 0.4, 0); building('signpost', 4.2, -37, 0.3, 0.4, 0.4, 0);
-  building('portal', PORTAL.x, PORTAL.z, PI / 2, 4.2, 4.2, 0);
-  for (const z of [23, 31, 39, 62]) for (const s of [-1, 1]) building('lamp', s * 4.9, z, s > 0 ? PI : 0, 0.3, 0.3, 0);
-  for (const [x, z] of [[22, 47], [22, 53], [-19, 47], [-19, 53]] as const) building('lamp', x, z, z > 50 ? PI / 2 : -PI / 2, 0.3, 0.3, 0);
-  for (const a of [0.8, 2.35, 3.93, 5.5]) building('bench', Math.cos(a) * 5.6, 50 + Math.sin(a) * 5.6, -a - PI / 2 + PI, 1.7, 0.5, 0);
-  for (const [n, x, z, r] of [['crate', 12.8, 31, 0.2], ['crate', 13.4, 30.1, 0.8], ['barrel', 12.6, 29.7, 0], ['barrel', -13.4, 31.2, 0], ['crate', -13.2, 30, 0.4], ['barrel', 7.2, 40.2, 0], ['crate', -7, 40, 0.5], ['barrel', 13, 65.6, 0], ['crate', -13.4, 65.5, 0.3], ['barrel', 25, 32.6, 0], ['crate', -25, 32.5, 0.9]] as const) if (free(x, z, 0.5)) building(n, x, z, r, 0.8, 0.8, 0);
-  for (const [x, z] of [[-11, 50], [11.5, 50], [-24, 43], [24, 43], [-23, 57], [23.5, 57], [-33, 55], [33, 46], [-33, 45], [33, 55], [-22, 78], [22, 78], [-11, 24], [11, 23]]) { const s = 0.8 + rnd() * 0.4; if (free(x, z, 1.3) && street(x, z) < 0.1) { put('tree_c', x, z, rnd() * 6, s); stamp(x, z, 0.7, 0.7, 0, 0); } }
-  for (let i = 0; i < 90; i++) { const x = (rnd() * 2 - 1) * 33, z = 21 + rnd() * 58; if (Math.abs(x) > 6 && Math.abs(z - 50) > 4 && street(x, z) < 0.1 && free(x, z, 0.6)) { const n = i % 5 === 0 || rnd() > zone.blooms ? zone.small[i % 2] : ['bush', 'flower_a', 'flower_b', 'flower_c', 'flower_b'][i % 5]; put(n, x, z, rnd() * 6, n === 'bush' ? 0.8 + rnd() * 0.4 : 1.2); } }
+  const [hx, hz, deep = 0] = t.hub;
+  building('hall', t.hall[0], t.hall[1], t.hall[2] * RAD, 11, 7.6, 7);
+  put('fountain', hx, hz, 0, 1, deep); stamp(hx, hz, 4.8, 4.8, 0, 0); stamp(hx, hz, 2, 2, 0, 3.5);
+  for (const [n, x, z, r] of t.homes) building(n, x, z, r * RAD, n === 'house_c' ? 4.9 : 4.2, n === 'house_b' ? 4 : 3.8, n === 'house_b' ? 5.4 : 4.2);
+  t.stalls.forEach(([x, z, r], i) => building(i % 2 ? 'stall_blue' : 'stall_red', x, z, r * RAD, 2.7, 1.8, 0));
+  building('portal', PORTAL.x, PORTAL.z, PORTAL.turn, 4.2, 4.2, 0);
+  for (const [x, z, r] of t.decks) put('deck', x, z, r * RAD, 1, 0);
+  for (const [n, x, z, r] of t.props) building(n, x, z, r * RAD, n === 'pad' ? 0 : n === 'screen' ? 3.2 : 1.9, n === 'pad' ? 0 : n === 'screen' ? 0.8 : 1.2, 0);
+  rails();
+  // things that stand aside for people, doors and the way through
+  const busy: [number, number, number][] = [[...t.start, 2.5], [...PORTAL.front(4), 2.6], ...t.people.map(([x, z]): [number, number, number] => [x, z, 1.7]), ...t.homes.map(([, x, z, r]): [number, number, number] => [x + Math.sin(r * RAD) * 3.2, z + Math.cos(r * RAD) * 3.2, 0.9])], ok = (x: number, z: number, d = 0.5) => free(x, z, d) && busy.every(([a, b, r]) => Math.hypot(a - x, b - z) > r + d);
+  if (ok(6.2, 25, 1)) building('board', 6.2, 25, -PI / 2, 2.4, 0.5, 0);
+  building('signpost', 4.6, 13.5, PI, 0.4, 0.4, 0); building('signpost', 4.2, -37, 0.3, 0.4, 0.4, 0);
+  lamps(ok);
+  for (const a of [0.8, 2.35, 3.93, 5.5]) { const x = hx + Math.cos(a) * 5.4, z = hz + Math.sin(a) * 5.4; if (kerb(x, z) < -0.8 && ok(x, z, 0.8)) building('bench', x, z, PI / 2 - a, 1.7, 0.5, 0); }
+  t.homes.forEach(([, x, z, r], i) => { const c = Math.cos(r * RAD), s = Math.sin(r * RAD), k = i % 2 ? 1 : -1; [[3.1, 0.7, 'crate'], [3.3, -0.4, 'barrel']].slice(0, 1 + (i % 3 === 0 ? 1 : 0)).forEach(([u, v, n], j) => { const a = +u * k, b = +v, px = x + a * c + b * s, pz = z - a * s + b * c; if (i % 3 < 2 && kerb(px, pz) > 0.5 && ok(px, pz, 0.45)) building(n as string, px, pz, i + j * 0.7, 0.8, 0.8, 0); }); });
+  for (let i = 0, n = 0; i < 700 && n < t.trees; i++) { const x = (rnd() * 2 - 1) * 34, z = 20 + rnd() * 60; if (kerb(x, z) > 1.1 && ok(x, z, 1.6)) { put(zone.south[i % zone.south.length], x, z, rnd() * 6, 0.62 + rnd() * 0.3); stamp(x, z, 0.6, 0.6, 0, 0); n++; } }
+  for (let i = 0; i < 170; i++) { const x = (rnd() * 2 - 1) * 35, z = 19 + rnd() * 62; if (kerb(x, z) > 0.4 && ok(x, z, 0.55)) { const n = i % 5 === 0 || rnd() > zone.blooms ? zone.small[i % 2] : ['bush', 'flower_a', 'flower_b', 'flower_c', 'flower_b'][i % 5]; put(n, x, z, rnd() * 6, n === 'bush' ? 0.7 + rnd() * 0.4 : 1.1); } }
+  walks = []; for (let x = -34; x <= 34; x += 2) for (let z = 20; z <= 80; z += 2) if (kerb(x, z) < -0.7 && free(x, z, 0.5)) walks.push([x, z]);
   // ruins around the boss
   for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2 + 0.26; if (Math.sin(a) > 0.9) continue; building(i % 3 === 1 ? 'pillar_broken' : 'pillar', ARENA.x + Math.cos(a) * ARENA.r, ARENA.z + Math.sin(a) * ARENA.r, a, 1.5, 1.5, 0); }
-  building('arch', ARENA.x, ARENA.z + ARENA.r + 1, 0, 0, 0, 0);
+  put('arch', ARENA.x, ARENA.z + ARENA.r + 1);
   for (const s of [-1, 1]) stamp(ARENA.x + s * 2.2, ARENA.z + ARENA.r + 1, 1.4, 1.4, 0, 0);
   for (let i = 0; i < 14; i++) { const a = rnd() * PI * 2, r = ARENA.r + 2 + rnd() * 5, x = ARENA.x + Math.cos(a) * r, z = ARENA.z + Math.sin(a) * r; if (free(x, z, 0.8) && road(x, z) > 3) { const s = 0.8 + rnd() * 0.9; put('crystal', x, z, rnd() * 6, s); stamp(x, z, s, s, 0, 0); } }
   // cliffs along the edge
@@ -250,15 +276,22 @@ function soil(x: number, z: number): [number, number, number, number] {
   mix(L.path, smooth(2.5, 1.6, d) * (inTown ? 0 : 1) * (1 - ruin * 0.4), 1 + f * 0.09);
   const w = shore(x, z); mix(L.bank, smooth(3, 1, w + (f - 0.5) * 1.2)); mix(L.bed, smooth(0, -1.4, w));
   let pave = 0;
-  if (inTown || (t < 2 && Math.abs(x) < 4)) pave = street(x, z);
+  const paved = (inTown || (t < 6 && Math.abs(x) < 4)) ? street(x, z) : 0; if (paved) mix(L.pave, paved);
   pave = Math.max(pave, smooth(ARENA.r - 0.5, ARENA.r - 1.5, arenaD(x, z) + (f - 0.5) * 3) * 0.85);
-  if (pave) mix(ruin > 0.5 ? L.ruinPave : L.pave, pave);
+  if (pave) mix(L.ruinPave, pave);
   mix(L.edge, smooth(2, -8, inside(x, z)) * 0.6);
   return [c[0], c[1], c[2], pave];
 }
 
 export let mapPicture: HTMLCanvasElement;
 export const toMap = (x: number, z: number): [number, number] => [(x + PX) / (PX * 2), (z - PZ0) / (PZ1 - PZ0)];
+
+/** The distance to the nearest kerb over the whole town, for the shader to draw sharp streets from. */
+function town() {
+  const w = 296, h = 288, data = new Uint16Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) data[j * w + i] = THREE.DataUtils.toHalfFloat(clamp(kerb(-37 + (i + 0.5) / 4, 12 + (j + 0.5) / 4), -4, 4));
+  const tex = new THREE.DataTexture(data, w, h, THREE.RedFormat, THREE.HalfFloatType); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true; return tex;
+}
 
 function terrain() {
   const w = 1150, h = 1410, data = new Uint8Array(w * h * 4), pic = new ImageData(w >> 1, h >> 1);
@@ -273,25 +306,50 @@ function terrain() {
   const nx = 190, nz = 234, geo = new THREE.PlaneGeometry(PX * 2, PZ1 - PZ0, nx, nz).rotateX(-PI / 2).translate(0, 0, (PZ0 + PZ1) / 2), p = geo.attributes.position, uv = geo.attributes.uv;
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, ground(x, z)); uv.setXY(i, ...toMap(x, z)); }
   geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ map: tex });
+  const plot = town(), mat = new THREE.MeshLambertMaterial({ map: tex });
   mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { plot: { value: plot }, paving: { value: ['slabs', 'pixels', 'hex', 'planks', 'circuit'].indexOf(zone.town.paving) }, stone: { value: new THREE.Color().setRGB(...zone.land.pave, THREE.SRGBColorSpace) }, neon: { value: new THREE.Color(zone.town.accent) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vGround;
+      varying vec2 vGround; uniform sampler2D plot; uniform int paving; uniform vec3 stone, neon;
       vec2 h2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
-      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i).x, h2(i + vec2(1, 0)).x, f.x), mix(h2(i + vec2(0, 1)).x, h2(i + 1.).x, f.x), f.y); }`)
-      .replace('#include <map_fragment>', `
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i).x, h2(i + vec2(1, 0)).x, f.x), mix(h2(i + vec2(0, 1)).x, h2(i + 1.).x, f.x), f.y); }
+      // One tile of paving: how much of it is stone and not gap, its own shade, and how much of it is a line of light.
+      vec3 tile(vec2 p) {
+        float w = max(.02, fwidth(p.x) + fwidth(p.y));
+        if (paving == 0) { vec2 g = p / vec2(2.4, 1.2); g.x += .5 * mod(floor(g.y), 2.); vec2 e = (.5 - abs(fract(g) - .5)) * vec2(2.4, 1.2); return vec3(smoothstep(.0, .035 + w, min(e.x, e.y)), h2(floor(g)).x, 0.); }
+        if (paving == 1) { vec2 e = .5 - abs(fract(p) - .5); return vec3(smoothstep(.0, .03 + w, min(e.x, e.y)), h2(floor(p)).x * 1.7 - .3, 0.); }
+        if (paving == 2) { vec2 s = vec2(1., 1.732), q = p / 1.5, a = mod(q, s) - s * .5, b = mod(q + s * .5, s) - s * .5, g = dot(a, a) < dot(b, b) ? a : b, u = abs(g); float d = .5 - max(u.x, dot(u, vec2(.5, .866))); return vec3(smoothstep(.0, .03 + w, d), h2(floor((q - g) * 4. + .5)).x, 0.); }
+        if (paving == 3) { float g = p.y / .5, i = floor(g), x = (p.x + h2(vec2(i, 3.)).x * 5.) / 3.2; float e = min((.5 - abs(fract(g) - .5)) * .5, (.5 - abs(fract(x) - .5)) * 3.2); return vec3(smoothstep(.0, .03 + w, e), h2(vec2(i, floor(x))).x + (vn(p * vec2(1.4, 14.)) - .5) * .5, 0.); }
+        vec2 g = p / 2.6, i = floor(g), f = (fract(g) - .5) * 2.6; vec2 r = h2(i); float t;   // a board: squares joined by traces
+        if (r.x < .5) f = vec2(-f.y, f.x); if (r.y < .5) f.x = -f.x;
+        t = min(max(abs(f.y - .5), 0.), abs(length(f - vec2(1.3, -1.3)) - .8)); t = min(t, abs(length(f - vec2(-.6, -.6)) - .16));
+        vec2 e = 1.3 - abs(f); return vec3(smoothstep(.0, .03 + w, min(e.x, e.y)), r.x * .7, smoothstep(.045 + w * .5, .02, t));
+      }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += neon * shine;')
+      .replace('#include <map_fragment>', `float shine = 0.;
       vec4 soil = texture2D(map, vMapUv); vec3 col = soil.rgb;
       float far = smoothstep(26., 60., vViewPosition.z);
       float d = vn(vGround * 3.) * .5 + vn(vGround * 9.) * .5; col *= 1. + (d - .5) * .22 * (1. - far * .6);
       if (soil.a > .02) {
         vec2 g = vGround * 2.1, id = floor(g); float a = 9., b = 9.; vec2 who;
         for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = vec2(x, y), q = o + .5 + (h2(id + o) - .5) * .62 - fract(g); float l = max(abs(q.x), abs(q.y)) * .45 + length(q) * .55; if (l < a) { b = a; a = l; who = id + o; } else if (l < b) b = l; }
-        float gap = smoothstep(.03, .13, b - a); vec3 stone = col * (.86 + h2(who).x * .28) * (.93 + .1 * smoothstep(.5, .0, a));
-        col = mix(col, mix(col * .62, stone, mix(gap, .85, far)), soil.a);
+        float gap = smoothstep(.03, .13, b - a); vec3 cobble = col * (.86 + h2(who).x * .28) * (.93 + .1 * smoothstep(.5, .0, a));
+        col = mix(col, mix(col * .62, cobble, mix(gap, .85, far)), soil.a);
+      }
+      vec2 at = (vGround - vec2(-37., 12.)) / vec2(74., 72.);
+      if (all(greaterThan(at, vec2(0.))) && all(lessThan(at, vec2(1.)))) {
+        float s = texture2D(plot, at).r, w = max(.03, fwidth(s)), on = smoothstep(w, -w, s);
+        if (on > .001) {
+          vec3 q = tile(vGround); float near = 1. - far * .75, edge = smoothstep(-.34 - w, -.34 + w, s);
+          vec3 p = stone * (.93 + (q.y - .5) * .2 * near + (d - .5) * .1) * mix(1., .72 + .28 * q.x, near); p = mix(p, stone * 1.16, edge);
+          float light = smoothstep(.06 + w, .04, abs(s + .44)) * (1. - far * .5) + q.z * .32 * near * (1. - edge) * smoothstep(-.5, -.9, s);
+          col = mix(col, mix(p, neon, light * .7), on); shine = light * on * .38;
+        }
       }
       diffuseColor.rgb *= col;`);
   };
+  mat.userData.plot = plot;
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true;
   return m;
 }
@@ -377,11 +435,15 @@ const portalMat = new THREE.ShaderMaterial({
   fragmentShader: 'uniform float time; varying vec2 u; void main() { float r = length(u) * 2., a = atan(u.y, u.x); float s = sin(a * 3. + r * 9. - time * 2.5) * .5 + .5; gl_FragColor = vec4(mix(vec3(.25, .2, .8), vec3(.4, .95, 1.), s * (1. - r * .5)), smoothstep(1., .85, r) * .82); }',
 });
 
+const HOVER = new THREE.Matrix4(), AT = new THREE.Vector3(), TURN = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1.1, 1.1, 1.1);
+
 export class World {
   readonly group = new THREE.Group();
   private patches: Patch[] = [];
   private clouds = new THREE.Group();
   sky!: THREE.Mesh;
+  /** The light picture over the centrepiece, and the delivery drones above the roofs. */
+  private spin?: THREE.Mesh; private flyers?: THREE.InstancedMesh;
 
   /** Tear the old land down and build another town's. Its models must be loaded. */
   load(next: Zone) {
@@ -391,7 +453,7 @@ export class World {
       if (o instanceof THREE.InstancedMesh) { o.dispose(); (o.material as THREE.Material).dispose(); return; }    // its geometry belongs to the models
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
       if (!shared.has(o.geometry)) o.geometry.dispose();
-      const m = o.material as THREE.MeshLambertMaterial & THREE.ShaderMaterial; if (shared.has(m)) return; m.map?.dispose(); (m.uniforms?.bed?.value as THREE.Texture | undefined)?.dispose(); m.dispose();
+      const m = o.material as THREE.MeshLambertMaterial & THREE.ShaderMaterial; if (shared.has(m)) return; m.map?.dispose(); (m.uniforms?.bed?.value as THREE.Texture | undefined)?.dispose(); (m.userData.plot as THREE.Texture | undefined)?.dispose(); m.dispose();
     });
     this.group.clear(); this.patches = []; this.clouds = new THREE.Group(); this.sky = sky();
     layout();
@@ -439,9 +501,12 @@ export class World {
         this.group.add(mesh);
       }
     }
-    const portal = new THREE.Mesh(new THREE.CircleGeometry(1.55, 32), portalMat), motes = air();
-    portal.position.set(PORTAL.x, 2.35, PORTAL.z); portal.rotation.y = PI / 2;
-    for (let i = 0; i < 16; i++) { const c = new THREE.Mesh(kit.cloud, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, transparent: true, opacity: 0.93 })); c.position.set((rnd() * 2 - 1) * 260, 62 + rnd() * 34, (rnd() * 2 - 1) * 280); c.scale.setScalar(4 + rnd() * 5); c.rotation.y = rnd() * 0.6; this.clouds.add(c); }
+    const portal = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32), portalMat), motes = air();
+    portal.position.set(PORTAL.x, 2.35, PORTAL.z); portal.rotation.y = PORTAL.turn;
+    const spin = shape(zone, 'spin'), drone = shape(zone, 'flyer'), [hx, hz] = zone.town.hub; this.spin = this.flyers = undefined;
+    if (spin) { this.spin = new THREE.Mesh(spin, still); this.spin.castShadow = true; this.spin.position.set(hx, 3.4, hz); this.group.add(this.spin); }
+    if (drone) { this.flyers = new THREE.InstancedMesh(drone, still, 6); this.flyers.frustumCulled = false; this.flyers.castShadow = true; this.group.add(this.flyers); }
+    for (let i = 0; i < 16; i++) { const c = new THREE.Mesh(kit.cloud, new THREE.MeshBasicMaterial({ color: new THREE.Color(zone.sky.low).lerp(new THREE.Color('#fff'), 0.45), vertexColors: true, fog: false, transparent: true, opacity: 0.9 })); c.position.set((rnd() * 2 - 1) * 260, 62 + rnd() * 34, (rnd() * 2 - 1) * 280); c.scale.setScalar(4 + rnd() * 5); c.rotation.y = rnd() * 0.6; this.clouds.add(c); }
     this.group.add(terrain(), water(), this.sky, portal, this.clouds); if (motes) this.group.add(motes);
     this.drawMap();
   }
@@ -457,7 +522,7 @@ export class World {
       return '#' + new THREE.Color(sum[0] / k, sum[1] / k, sum[2] / k).getHexString();
     };
     for (const [n, r] of [['tree_a', 1.5], ['tree_b', 1.7], ['tree_c', 1.3], ['tree_d', 1.5], ['pine', 1.4], ['rock_a', 1], ['crystal', 0.9], ['pillar', 0.8], ['tent', 1.8], ['hay', 1.1], ['boat', 1.4]] as const) { if (!spots[n]) continue; const c = dye(n); for (const s of spots[n]) { const [u, v] = toMap(s.x, s.z); g.fillStyle = c; g.beginPath(); g.arc(u * w, v * h, r * k * s.s, 0, 7); g.fill(); } }
-    for (const [n, a, b] of [['bridge', 12, 4.4], ['wall', 8, 1.2], ['turret', 3.4, 3.4], ['gate', 9.4, 2.4], ['house_a', 4.6, 4], ['house_b', 4.4, 4.4], ['house_c', 5.2, 4.2], ['hall', 10.6, 7.2], ['fountain', 4, 4]] as const) { if (!spots[n]) continue; const c = dye(n); for (const s of spots[n]) box(s, a, b, c); }
+    for (const [n, a, b] of [['bridge', 12, 4.4], ['deck', 9, 3.6], ['wall', 8, 1.2], ['turret', 2.6, 2.6], ['gate', 9.4, 2.4], ['rack', 1.8, 1.2], ['house_a', 4.6, 4], ['house_b', 4.4, 4.4], ['house_c', 5.2, 4.2], ['hall', 10.6, 7.2], ['fountain', 4, 4]] as const) { if (!spots[n]) continue; const c = dye(n); for (const s of spots[n]) box(s, a, b, c); }
     { const [u, v] = toMap(PORTAL.x, PORTAL.z); g.fillStyle = '#5a48e0'; g.strokeStyle = '#d8f8ff'; g.lineWidth = 1.6; g.beginPath(); g.arc(u * w, v * h, 2.2 * k, 0, 7); g.fill(); g.stroke(); }
   }
 
@@ -465,6 +530,12 @@ export class World {
     time.value += dt;
     this.sky.position.copy(eye);
     this.clouds.position.x = ((time.value * 0.6 + 260) % 520) - 260;
+    const t = time.value; if (this.spin) { this.spin.rotation.y = t * 0.5; this.spin.position.y = 3.4 + Math.sin(t * 1.1) * 0.12; }
+    if (this.flyers) {
+      const [hx, hz] = zone.town.hub;
+      for (let i = 0; i < this.flyers.count; i++) { const way = i % 2 ? 1 : -1, a = t * (0.09 + i * 0.011) * way + i * 2.1, r = 11 + i * 3.4; this.flyers.setMatrixAt(i, HOVER.compose(AT.set(hx * 0.4 + Math.cos(a) * r, 7.4 + i * 0.55 + Math.sin(t * 1.7 + i * 2) * 0.18, 50 + (hz - 50) * 0.4 + Math.sin(a) * r * 0.9), TURN.setFromAxisAngle(UP, -a + (way > 0 ? PI : 0)), ONE)); }
+      this.flyers.instanceMatrix.needsUpdate = true;
+    }
     for (const p of this.patches) if (p.far < 1e8) p.mesh.visible = Math.hypot(p.x - eye.x, p.z - eye.z) < p.far;
   }
 }

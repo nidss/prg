@@ -3,7 +3,6 @@ import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *
 
-WHICH, PREVIEW = (sys.argv[sys.argv.index('--') + 1:] + [None, None])[:2]
 sin, cos, pi = math.sin, math.cos, math.pi
 X = lambda s, p: (p[0] * s, p[1], p[2])
 wave = lambda t, n=1, o=0: sin((t * n + o) * 2 * pi)
@@ -238,11 +237,12 @@ def dragon():
     return rig, (0, .2, 1.6), 11.5
 
 
-ALL = dict(crab=crab, wisp=wisp, golem=golem, shroom=shroom, serpent=serpent, drone=drone, mammoth=mammoth, dragon=dragon)
-Model.facet = dict(crab=.16, wisp=.16, golem=.2, shroom=.16, serpent=.17, drone=.3, mammoth=.16, dragon=.17)[WHICH]
-reset()
-rig, target, dist = ALL[WHICH]()
-export(WHICH); save_blend(WHICH)
-if PREVIEW:
-    studio(520, 420, target, dist, yaw=-38, pitch=14)
-    for i, (n, t) in enumerate((('idle', .2), ('walk', .25), ('attack', .5))): play(rig, n, t); shot(f'{PREVIEW}/{WHICH}{i}.png')
+def run(all, facets):
+    """Build the creature named after `--`, save it, and take three pictures of it if a folder follows."""
+    which, folder = (sys.argv[sys.argv.index('--') + 1:] + [None, None])[:2]
+    Model.facet = facets.get(which, .16); reset(); rig, target, dist = all[which](); export(which); save_blend(which)
+    if folder:
+        studio(520, 420, target, dist, yaw=-38, pitch=14)
+        for i, (n, t) in enumerate((('idle', .2), ('walk', .25), ('attack', .5))): play(rig, n, t); shot(f'{folder}/{which}{i}.png')
+
+if __name__ == '__main__': run(dict(crab=crab, wisp=wisp, golem=golem, shroom=shroom, serpent=serpent, drone=drone, mammoth=mammoth, dragon=dragon), dict(golem=.2, serpent=.17, drone=.3, dragon=.17))

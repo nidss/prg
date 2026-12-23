@@ -1,23 +1,25 @@
 import * as THREE from 'three';
-import { ARENA, FOUNTAIN, PORTAL, TOWN, blocked, height, route, slide, zone } from './world';
+import { ARENA, PORTAL, TOWN, blocked, height, route, slide, walks, zone } from './world';
 import { ZONES, type Zone } from './zones';
 import { tr } from './lang';
 import { Effects } from './fx';
 import { Puppet, prop, type Look } from './models';
-import { BOTS, CHATTER, ITEMS, LIFE, MOBS, PEOPLE, QUESTS, RARITY, SKILLS, xpFor, type Mob, type Person, type Quest, type Rarity, type Slot } from './data';
+import { BOTS, CHATTER, HEROES, ITEMS, LIFE, MOBS, PEOPLE, QUESTS, RARITY, xpFor, type Mob, type Person, type Quest, type Rarity, type Slot } from './data';
 import { sfx } from '../sfx';
+import { JOBS, type Skill } from './jobs';
+import { PLAY } from './skills';
 import { keep, newId } from './saves';
 import type { UI } from './ui';
 
 export interface Stack { id: string; n: number; r: Rarity }
 export interface Save {
-  name: string; look: Look; level: number; xp: number; hp: number; mp: number; gold: number; bag: (Stack | null)[]; weapon: Stack | null; suit: Stack | null;
+  name: string; job: string; look: Look; level: number; xp: number; hp: number; mp: number; gold: number; bag: (Stack | null)[]; weapon: Stack | null; suit: Stack | null;
   quests: Record<string, { got: number[]; done?: boolean }>; repo?: string; repos?: Record<string, string>; at?: [number, number]; zone?: string;
 }
 export const BAG = 24;
-export const fresh = (name: string, look: Look): Save => ({
-  name, look, level: 1, xp: 0, hp: 999, mp: 999, gold: 20, bag: [{ id: 'potion_hp', n: 3, r: 0 }, ...Array<null>(BAG - 1).fill(null)],
-  weapon: { id: 'sword_wood', n: 1, r: 0 }, suit: { id: 'suit_cloth', n: 1, r: 0 }, quests: {},
+export const fresh = (name: string, look: Look, as: { id: string; weapon: string; suit: string } = HEROES[0]): Save => ({
+  name, job: as.id, look, level: 1, xp: 0, hp: 999, mp: 999, gold: 20, bag: [{ id: 'potion_hp', n: 3, r: 0 }, { id: 'warp', n: 2, r: 0 }, ...Array<null>(BAG - 2).fill(null)],
+  weapon: { id: as.weapon, n: 1, r: 0 }, suit: { id: as.suit, n: 1, r: 0 }, quests: {},
 });
 
 const { PI } = Math;
@@ -47,7 +49,9 @@ export class Unit {
 }
 export class MobUnit extends Unit {
   foe: Unit | null = null; wait = Math.random() * 4; next = 0; goal: [number, number] | null = null; back = false; gone = 0; stuck = 0;
-  shield = false; steps = 0; stun = 0; stomp = 6; angryAt = 0; rush = 0;
+  shield = false; steps = 0; stun = 0; stomp = 6; rush = 0;
+  /** Seconds left of being slowed, poison still to come, and a push that is wearing off. */
+  slowed = 0; readonly venom = { t: 0, left: 0, next: 0 }; readonly shoved = { x: 0, z: 0, t: 0 };
   bubble: THREE.Mesh | null = null;
   constructor(readonly key: string, readonly spec: Mob, readonly home: { x: number; z: number; r: number }) { super('mob', spec.name, new Puppet(spec.rig, spec.scale, spec.tint)); this.tall = spec.tall; this.size = spec.size; this.hp = this.max = spec.hp; }
 }
@@ -70,7 +74,10 @@ export class Game {
   private prey: MobUnit | null = null;
   private later: { t: number; f: () => void }[] = [];
   readonly cool: Record<string, number> = {};
-  private swing = 0; private reroute = 0; private fight = 0; private saved = 0; private chat = 8; private sinceHeal = 0;
+  /** What the hero's own skills have done to them; numbers without another meaning are seconds left. */
+  readonly boon = { guard: 0, guardFor: 0, haste: 0, hide: 0, swift: 0, safe: 0, sure: false };
+  private dash: { from: THREE.Vector3; x: number; z: number; t: number; len: number; high: number } | null = null; private blows = 0;
+  swing = 0; private reroute = 0; private fight = 0; private saved = 0; private chat = 8; private sinceHeal = 0;
   private trapped = 0; private readonly vel = new THREE.Vector2(); private going = 0;
   started = false;
   /** The character being played, and the save the game keeps of it by itself. */
@@ -79,7 +86,7 @@ export class Game {
   constructor(public s: Save, readonly fx: Effects, readonly ui: UI, readonly camera: THREE.Camera) {
     this.me = new Unit('me', s.name, new Puppet('hero'));
     this.scene.add(this.me.puppet.root);
-    this.me.place(0, 41.5, PI);
+    this.me.place(...zone.town.start, PI);
     this.dress();
     this.populate();
   }
@@ -91,7 +98,7 @@ export class Game {
     this.mobs = []; this.npcs = []; this.bots = []; this.drops = []; this.later = []; this.target = null; this.auto = false; this.stop();
     for (const w of PEOPLE) if (w.town === zone.id) { const n = new Npc(w); n.puppet.wear(w.look); n.puppet.hold(w.weapon ?? null); n.place(w.x, w.z, w.turn); this.unstick(n.pos); n.place(n.pos.x, n.pos.z, w.turn); this.npcs.push(n); this.scene.add(n.puppet.root); }
     for (const k of LIFE[zone.id].mobs) for (const z of MOBS[k].zone) for (let i = 0; i < z.n; i++) this.spawn(k, z);
-    for (const b of BOTS) { const u = new Bot('bot', b.name, new Puppet('hero')); u.puppet.wear(b.look); u.puppet.hold(b.weapon); u.weapon = b.weapon; u.hp = u.max = 32 * MOBS[LIFE[zone.id].mobs[0]].atk; const a = Math.random() * 6.28; u.place(FOUNTAIN.x + Math.cos(a) * 8, FOUNTAIN.z + Math.sin(a) * 8, a); this.bots.push(u); this.scene.add(u.puppet.root); }
+    for (const b of BOTS) { const u = new Bot('bot', b.name, new Puppet('hero')); u.puppet.wear(b.look); u.puppet.hold(b.weapon); u.weapon = b.weapon; u.hp = u.max = 32 * MOBS[LIFE[zone.id].mobs[0]].atk; u.place(...pick(walks), Math.random() * 6.28); this.bots.push(u); this.scene.add(u.puppet.root); }
   }
 
   private spawn(key: string, zone: { x: number; z: number; r: number }) {
@@ -104,10 +111,10 @@ export class Game {
 
   // --- the player's numbers ------------------------------------------------------------------------------
   get stats() {
-    const { level, weapon, suit } = this.s, w = weapon ? ITEMS[weapon.id] : null, a = suit ? ITEMS[suit.id] : null, kw = weapon ? RARITY[weapon.r].k : 1, ka = suit ? RARITY[suit.r].k : 1;
+    const { level, weapon, suit, job } = this.s, w = weapon ? ITEMS[weapon.id] : null, a = suit ? ITEMS[suit.id] : null, kw = weapon ? RARITY[weapon.r].k : 1, ka = suit ? RARITY[suit.r].k : 1;
     return {
-      hp: Math.round(92 + 18 * level + (a?.hp ?? 0) * ka), mp: Math.round(42 + 8 * level + (a?.mp ?? 0) * ka + (w?.mp ?? 0) * kw),
-      atk: Math.round(5 + 2.2 * level + (w?.atk ?? 0) * kw), def: Math.round(level * 0.8 + (a?.def ?? 0) * ka), range: w?.range ?? 1.8, speed: w?.speed ?? 0.7, shot: w?.shot,
+      hp: Math.round(92 + 18 * level + (a?.hp ?? 0) * ka), mp: Math.round((42 + 8 * level + (a?.mp ?? 0) * ka + (w?.mp ?? 0) * kw) * (job === 'mage' ? 1.25 : 1)),
+      atk: Math.round(5 + 2.2 * level + (w?.atk ?? 0) * kw), def: Math.round(level * 0.8 + (a?.def ?? 0) * ka), range: w?.range ?? 1.8, speed: (w?.speed ?? 0.7) * (this.boon.haste > 0 ? 0.75 : 1), shot: w?.shot,
     };
   }
   dress() {
@@ -142,7 +149,8 @@ export class Game {
       if ((it.level ?? 1) > this.s.level) { this.ui.toast(tr('Needs level {0}', it.level!), 'bad'); sfx('no'); return; }
       const old = this.s[it.slot as Slot]; this.s[it.slot as Slot] = b; this.s.bag[i] = old; this.dress(); sfx('click');
       this.fx.ring(this.me.pos.x, this.me.pos.z, 1.4, RARITY[b.r].color, 0.4);
-    } else if (it.heal || it.mana) {
+    } else if (it.home) this.goHome();
+    else if (it.heal || it.mana) {
       const t = this.stats;
       if ((this.cool.potion ?? 0) > 0) return;
       if ((!it.heal || this.s.hp >= t.hp) && (!it.mana || this.s.mp >= t.mp)) { this.ui.toast(tr('Already full')); return; }
@@ -158,6 +166,7 @@ export class Game {
   heal(n: number) { const t = this.stats, was = this.s.hp; this.s.hp = Math.min(t.hp, this.s.hp + n); this.me.hp = this.s.hp; if (n > 5) this.fx.text(this.me.head, '+' + Math.round(this.s.hp - was), 'heal', this.camera); }
 
   gain(xp: number, gold: number) {
+    if (this.s.job === 'cloth') xp = Math.round(xp * 1.15);
     this.s.gold += gold; this.s.xp += xp;
     if (xp) this.ui.log(gold ? tr('You gain {0} EXP and {1} gold.', xp, gold) : tr('You gain {0} EXP.', xp), 'xp');
     while (this.s.xp >= xpFor(this.s.level)) {
@@ -165,7 +174,7 @@ export class Game {
       const t = this.stats; this.s.hp = t.hp; this.s.mp = t.mp; this.clampBars();
       const { x, z } = this.me.pos; this.fx.beam(x, z, '#ffd45c', 1.1, 1.6); this.fx.ring(x, z, 4, '#ffd45c', 0.9); sfx('win');
       if (!this.me.puppet.busy) this.me.puppet.act('cheer');
-      const sk = SKILLS.find((k) => k.level === this.s.level);
+      const sk = this.skills.find((k) => k.level === this.s.level);
       this.ui.banner(tr('Level {0}', this.s.level), sk ? tr('New skill: {0}', sk.name) : tr('You feel stronger'));
       this.ui.log(tr('Level up! You are now level {0}.', this.s.level), 'good');
     }
@@ -196,9 +205,14 @@ export class Game {
   cycle() { const list = this.alive().filter((m) => dist(m.pos, this.me.pos) < 22).sort((a, b) => dist(a.pos, this.me.pos) - dist(b.pos, this.me.pos)); if (list.length) this.target = list[(list.indexOf(this.target as MobUnit) + 1) % list.length]; }
   attack() { if (!(this.target instanceof MobUnit) || this.target.dead) this.target = this.nearest(); if (this.target) { this.auto = true; this.stop(); } else this.ui.toast(tr('Nothing to fight nearby')); }
 
-  private strike(m: MobUnit, k: number, color = '#fff2c4') {
+  strike(m: MobUnit, k: number, color = '#fff2c4', sure = false) {
     if (m.dead) return;
-    const t = this.stats, crit = Math.random() < 0.13; let n = t.atk * k * (0.87 + Math.random() * 0.26) * (crit ? 1.8 : 1);
+    const { job } = this.s, t = this.stats, crit = sure || Math.random() < (job === 'shadow' ? 0.26 : 0.13);
+    if (this.boon.hide > 0) this.boon.hide = 0;
+    if (this.boon.sure) { this.boon.sure = false; k *= 2; }
+    if (job === 'brawler' && ++this.blows % 6 === 0) { k *= 2; color = '#ffffff'; }
+    if (job === 'ranger' && dist(m.pos, this.me.pos) > 6) k *= 1.15;
+    let n = t.atk * k * (0.87 + Math.random() * 0.26) * (crit ? 1.8 : 1);
     if (m.shield) { this.fx.text(m.head, tr('Immune'), 'dull', this.camera); this.fx.spark(m.chest.x, m.chest.y, m.chest.z, '#ffb05c', { n: 6 }); sfx('no'); return; }
     if (m.stun > 0) n *= 1.35;
     n = Math.max(1, Math.round(n)); m.hp -= n; m.puppet.hurt(); this.fight = 6;
@@ -207,6 +221,19 @@ export class Game {
     if (!m.puppet.busy && !m.spec.boss) m.puppet.act('hit');
     if (m.hp <= 0) return this.kill(m, true);
     if (m.spec.boss) { const at = [0.7, 0.35][m.steps]; if (at && m.hp / m.max < at) this.raise(m); }
+  }
+  /** Hold a monster still, slow it, poison it, or throw it back. The boss of a town shrugs most of that off. */
+  stun(m: MobUnit, s: number) { if (!m.dead && !m.shield) m.stun = Math.max(m.stun, m.spec.boss ? s * 0.4 : s); }
+  slow(m: MobUnit, s: number) { if (!m.dead) m.slowed = Math.max(m.slowed, m.spec.boss ? s / 2 : s); }
+  venom(m: MobUnit, part: number) { if (!m.dead && !m.shield) Object.assign(m.venom, { t: 5, left: this.stats.atk * part, next: 0.5 }); }
+  shove(m: MobUnit, far: number) { if (m.dead || m.spec.boss) return; const d = dist(m.pos, this.me.pos) || 1; Object.assign(m.shoved, { x: (m.pos.x - this.me.pos.x) / d * far / 0.22, z: (m.pos.z - this.me.pos.z) / d * far / 0.22, t: 0.22 }); }
+  /** Everyone loses sight of the hero. */
+  unseen() { for (const m of this.mobs) if (m.foe === this.me) m.foe = null; }
+  sound(n: 'win' | 'hit') { sfx(n); }
+  /** Jump or dash towards a point, to stop a little before it, or right there. Walls end it early. */
+  leap(x: number, z: number, len: number, short: number, high: number, back = false) {
+    const { pos } = this.me, d = Math.hypot(x - pos.x, z - pos.z) || 1, k = Math.max(0, d - short) / d; this.path = []; this.dash = { from: pos.clone(), x: pos.x + (x - pos.x) * k, z: pos.z + (z - pos.z) * k, t: 0, len, high };
+    if (!back) this.me.look(x, z); else if (this.target) this.me.look(this.target.pos.x, this.target.pos.z);
   }
   private raise(m: MobUnit) {
     m.steps++; m.shield = true; m.puppet.act('roar'); this.auto = false;
@@ -252,29 +279,27 @@ export class Game {
   }
 
   cast(i: number) {
-    const k = SKILLS[i], s = this.s; if (this.me.dead || this.paused) return;
+    const k = this.skills[i], s = this.s, me = this.me; if (me.dead || this.paused) return;
     if (s.level < k.level) return this.ui.toast(tr('{0} unlocks at level {1}', k.name, k.level));
-    if ((this.cool[k.id] ?? 0) > 0 || this.me.puppet.busy && this.swing > 0.3) return;
+    if ((this.cool[k.id] ?? 0) > 0 || this.dash || me.puppet.busy && this.swing > 0.3) return;
     if (s.mp < k.mp) { sfx('no'); return this.ui.toast(tr('Not enough MP'), 'bad'); }
-    const t = this.stats, me = this.me;
-    if (k.id === 'slash' || k.id === 'nova') {
-      if (!(this.target instanceof MobUnit) || this.target.dead) this.target = this.nearest();
-      const m = this.target as MobUnit | null; if (!m) return this.ui.toast(tr('No target'));
-      const reach = k.id === 'nova' ? 12 : t.range + m.size + 0.6;
-      if (dist(m.pos, me.pos) > reach) { this.auto = true; this.stop(); return this.ui.toast(tr('Too far away')); }
-      me.look(m.pos.x, m.pos.z); this.auto = true; this.swing = 0.6;
-      if (k.id === 'slash') { me.puppet.strike(1.1); this.after(0.2, () => { this.fx.slash(me.pos, me.want, k.color, 2.4); if (t.shot) this.fx.shoot(me.chest, () => m.chest, k.color, () => this.strike(m, 1.9, k.color)); else this.strike(m, 1.9, k.color); }); }
-      else { me.puppet.act('cast', 1.2); const { x, z } = m.pos; this.fx.ring(x, z, 4, k.color, 0.8); this.after(0.3, () => this.fx.star(x, z, k.color, () => { for (const o of this.alive()) if (Math.hypot(o.pos.x - x, o.pos.z - z) < 4.4 + o.size) this.strike(o, 3.2, k.color); })); }
-    } else if (k.id === 'spin') {
-      me.puppet.act('spin'); this.swing = 0.7; this.fx.slash(me.pos, me.face, k.color, 3, true);
-      for (const w of [0.2, 0.48]) this.after(w, () => { for (const o of this.alive()) if (dist(o.pos, me.pos) < 3.2 + o.size) { this.strike(o, 0.7, k.color); this.target ??= o; } });
-    } else { if (s.hp >= t.hp) return this.ui.toast(tr('Already at full health')); me.puppet.act('cast', 1.2); this.swing = 0.5; this.heal(t.hp * 0.4); this.fx.beam(me.pos.x, me.pos.z, k.color, 0.9, 1); sfx('win'); }
-    s.mp -= k.mp; this.cool[k.id] = k.cd;
+    if (k.id === 'heal' && s.hp >= this.stats.hp) return this.ui.toast(tr('Already at full health'));
+    let m = this.target instanceof MobUnit && !this.target.dead ? this.target : null;
+    if (k.reach !== undefined) {
+      this.target = m ??= this.nearest(); if (!m) return this.ui.toast(tr('No target'));
+      if (dist(m.pos, me.pos) > (k.reach || this.stats.range + 0.6) + m.size) { this.auto = true; this.stop(); return this.ui.toast(tr('Too far away')); }
+      me.look(m.pos.x, m.pos.z); this.auto = true;
+    }
+    this.path = []; this.then = null; this.stopHome(); this.fight = 6; s.mp -= k.mp; this.cool[k.id] = k.cd; PLAY[k.id](this, m!, k.color);
   }
+  /** What this hero can do. */
+  get skills(): Skill[] { return JOBS[this.s.job].skills; }
 
   private harm(n: number, by: MobUnit) {
-    if (this.me.dead) return;
-    const t = this.stats, d = Math.max(1, Math.round(n * (0.88 + Math.random() * 0.24) * 40 / (40 + t.def)));
+    if (this.me.dead) return; const { boon } = this;
+    this.stopHome(); if (boon.safe > 0 || boon.hide > 0) return this.fx.text(this.me.head, tr('Miss'), 'dull', this.camera);
+    const t = this.stats; let d = Math.max(1, Math.round(n * (0.88 + Math.random() * 0.24) * 40 / (40 + t.def) * (this.s.job === 'knight' ? 0.88 : 1)));
+    if (boon.guard > 0) { const held = Math.min(d, boon.guard); boon.guard -= held; d -= held; if (boon.guard <= 0) this.fx.ring(this.me.pos.x, this.me.pos.z, 2.4, '#6fc4ff', 0.4); if (!d) { this.fight = 6; return this.fx.text(this.me.head, tr('Blocked'), 'dull', this.camera); } }
     this.s.hp -= d; this.me.hp = this.s.hp; this.fight = 6; this.me.puppet.hurt(); this.fx.text(this.me.head, '-' + d, 'taken', this.camera); this.ui.hurt();
     if (!this.me.puppet.busy && this.swing <= 0.2) this.me.puppet.act('hit');
     if (!this.target && !this.path.length) { this.target = by; this.auto = true; }
@@ -284,8 +309,24 @@ export class Game {
       this.after(1.3, () => this.ui.fallen(by.name));
     }
   }
-  wake() { const t = this.stats; this.s.hp = t.hp; this.s.mp = t.mp; this.me.dead = false; this.clampBars(); this.me.puppet.revive(); this.me.place(0, 38, PI); this.fx.beam(0, 38, '#9fe8ff'); this.ui.refresh(); this.save(); }
-  private after(t: number, f: () => void) { this.later.push({ t, f }); }
+  wake() { const t = this.stats; this.s.hp = t.hp; this.s.mp = t.mp; this.me.dead = false; this.clampBars(); this.me.puppet.revive(); const [x, z] = zone.town.start; this.me.place(x, z, PI); this.fx.beam(x, z, '#9fe8ff'); this.ui.refresh(); this.save(); }
+  /** Seconds left until the way home opens; 0 when nobody is waiting for it. */
+  homing = 0;
+  goHome() {
+    if (this.homing || this.me.dead) return; if (this.inTown) { sfx('no'); this.ui.toast(tr('You are in town already')); return; }
+    if (!this.count('warp')) { this.quick('warp'); return; }
+    this.stop(); this.auto = false; this.homing = 3; sfx('click'); this.ui.log(tr('The way home is opening...'), 'good');
+  }
+  private stopHome() { if (!this.homing) return; this.homing = 0; sfx('no'); this.ui.toast(tr('The way home closed'), 'bad'); }
+  private waitHome(dt: number) {
+    const { pos, puppet } = this.me, k = 1 - this.homing / 3; if (!puppet.busy) puppet.act('cast', 0.8);
+    for (let i = 0; i < 3; i++) { const a = performance.now() / 260 + i * 2.09, r = 1.5 - k * 0.7; this.fx.spark(pos.x + Math.cos(a) * r, pos.y + 0.1 + k * 2.2, pos.z + Math.sin(a) * r, '#7df0ff', { n: 1, speed: 0.1, up: 0.8, size: 0.4, life: 0.5, fall: 0, spread: 0.02 }); }
+    if (Math.random() < dt * 2.5) this.fx.ring(pos.x, pos.z, 1.7, '#7df0ff', 0.6);
+    if ((this.homing -= dt) > 0) return;
+    this.homing = 0; this.take('warp', 1); this.fx.beam(pos.x, pos.z, '#7df0ff', 0.8, 0.8); this.unseen(); this.target = null; const [x, z] = zone.town.start;
+    this.me.place(x, z, PI); this.fx.beam(x, z, '#7df0ff', 1, 1.3); sfx('win'); this.ui.log(tr('Back in {0}.', zone.name), 'good'); this.ui.refresh(); this.save();
+  }
+  after(t: number, f: () => void) { this.later.push({ t, f }); }
 
   // --- quests --------------------------------------------------------------------------------------------------
   status(q: Quest): 'locked' | 'open' | 'on' | 'ready' | 'done' {
@@ -322,14 +363,14 @@ export class Game {
   /** Walk to the portal and open the travel map. */
   gate() {
     const open = () => { this.stop(); this.me.look(PORTAL.x, PORTAL.z); this.ui.travel(); };
-    if (this.atGate) open(); else { this.auto = false; if (!this.go(PORTAL.x + 3.2, PORTAL.z, open)) this.ui.toast(tr('Cannot get there from here')); }
+    if (this.atGate) open(); else { this.auto = false; if (!this.go(...PORTAL.front(3.2), open)) this.ui.toast(tr('Cannot get there from here')); }
   }
   get atGate() { return Math.hypot(this.me.pos.x - PORTAL.x, this.me.pos.z - PORTAL.z) < 4.6; }
   /** A town opens a level before its first monsters suit you. */
   open(z: Zone) { return this.s.level >= z.level[0] - 1 || z.id === 'golang'; }
   /** The town to suggest next: the nearest one with work left that suits the player's level. */
   get onward(): Zone | null { const i = ZONES.findIndex((z) => z.id === zone.id), left = (z: Zone) => QUESTS.some((q) => q.town === z.id && q.goals[0].kind !== 'repo' && !this.s.quests[q.id]?.done); if (left(zone)) return null; return ZONES.slice(i + 1).find(left) ?? ZONES.find(left) ?? null; }
-  arrive() { this.me.dead = false; this.me.place(PORTAL.x + 4.2, PORTAL.z, PI / 2); this.fx.beam(this.me.pos.x, this.me.pos.z, '#8fe8ff', 0.75, 1.1); this.ui.refresh(); this.save(); }
+  arrive() { this.me.dead = false; this.me.place(...PORTAL.front(4.2), PORTAL.turn); this.fx.beam(this.me.pos.x, this.me.pos.z, '#8fe8ff', 0.75, 1.1); this.ui.refresh(); this.save(); }
   /** Walk to wherever a quest needs you next. */
   follow(q: Quest) {
     if (this.me.dead) return;
@@ -349,7 +390,7 @@ export class Game {
     for (const b of this.bots) this.updateBot(b, dt);
     for (const n of this.npcs) { const d = dist(n.pos, this.me.pos); if (d > 6) n.want = n.who.turn; if (d < 5.5 && !n.hailed) { n.hailed = true; n.puppet.act('wave'); } else if (d > 16) n.hailed = false; n.puppet.gaze = d < 8 ? this.me.head : null; n.sync(dt); }
     const eye = this.camera.position;
-    for (const u of [this.me, ...this.mobs, ...this.bots, ...this.npcs]) { const d = u === this.me ? 0 : Math.hypot(u.pos.x - eye.x, u.pos.z - eye.z); u.puppet.root.visible = d < 74 && !(u instanceof MobUnit && u.dead && u.gone > 4); if (d < 74) u.puppet.update(dt); }
+    for (const u of [this.me, ...this.mobs, ...this.bots, ...this.npcs]) { const d = u === this.me ? 0 : Math.hypot(u.pos.x - eye.x, u.pos.z - eye.z); u.puppet.root.visible = d < 74 && !(!this.started && u instanceof Bot && Math.hypot(u.pos.x - this.me.pos.x, u.pos.z - this.me.pos.z) < 5) && !(u instanceof MobUnit && u.dead && u.gone > 4); if (d < 74) u.puppet.update(dt); }
     for (const d of [...this.drops]) {
       d.t += dt; const k = Math.min(1, Math.max(0, d.t) / 0.45); d.mesh.position.x += (d.pos.x - d.mesh.position.x) * k * 0.4; d.mesh.position.z += (d.pos.z - d.mesh.position.z) * k * 0.4; d.mesh.position.y = d.pos.y + Math.sin(k * PI) * 1.2 + (d.item ? 0.12 + Math.sin(d.t * 2.4) * 0.06 : 0); if (d.item) d.mesh.rotation.y += dt * 1.4;
       if (!this.me.dead && d.t > 0.6 && dist(d.pos, this.me.pos) < 1.7) this.pickUp(d); else if (d.t > 90) { this.drops.splice(this.drops.indexOf(d), 1); d.mesh.removeFromParent(); }
@@ -360,13 +401,20 @@ export class Game {
   }
 
   private updateMe(dt: number, steer: { x: number; z: number }) {
-    const { me, s } = this, t = this.stats, p = me.puppet;
+    const { me, s, vel } = this, t = this.stats, p = me.puppet;
     for (const k of Object.keys(this.cool)) this.cool[k] = Math.max(0, this.cool[k] - dt);
     this.swing -= dt; this.fight -= dt;
-    if (me.dead) { this.vel.set(0, 0); this.going = 0; me.sync(dt); return; }
+    const { boon } = this; for (const k of ['guardFor', 'haste', 'hide', 'swift', 'safe'] as const) boon[k] = Math.max(0, boon[k] - dt); if (!boon.guardFor) boon.guard = 0; if (!boon.hide) boon.sure = false;
+    if (boon.hide && Math.random() < 0.4) this.fx.spark(me.pos.x, me.pos.y + 0.9, me.pos.z, '#8f98d8', { n: 1, speed: 0.5, up: 0.5, size: 0.4, spread: 0.5, fall: 0 }); p.ghost(boon.hide > 0);
+    if (me.dead) { this.dash = null; this.vel.set(0, 0); this.going = 0; me.sync(dt); return; }
     p.ready = this.fight > 0 || (this.auto && this.target instanceof MobUnit);
-    if ((this.sinceHeal += dt) > 1) { this.sinceHeal = 0; const calm = this.fight <= 0; if (s.hp < t.hp) { s.hp = Math.min(t.hp, s.hp + t.hp * (calm ? 0.035 : 0.004)); } s.mp = Math.min(t.mp, s.mp + (calm ? t.mp * 0.04 : 1.2)); me.hp = s.hp; }
-    const v = 5.4; let moving = false; const hold = this.swing > 0.35 && p.busy, { vel } = this;
+    if ((this.sinceHeal += dt) > 1) { this.sinceHeal = 0; const calm = this.fight <= 0; if (s.hp < t.hp) { s.hp = Math.min(t.hp, s.hp + t.hp * (calm ? 0.035 : 0.004)); } s.mp = Math.min(t.mp, s.mp + (calm ? t.mp * 0.04 : 1.2 * (s.job === 'mage' ? 2 : 1))); me.hp = s.hp; }
+    if (this.dash) {
+      const d = this.dash, k0 = d.t / d.len; d.t += dt; const k = Math.min(1, d.t / d.len); if (!slide(me.pos, (d.x - d.from.x) * (k - k0), (d.z - d.from.z) * (k - k0))) d.t = d.len;
+      vel.set(0, 0); this.going = 0; me.sync(dt); me.puppet.root.position.y += Math.sin(Math.min(1, d.t / d.len) * PI) * d.high; if (d.t >= d.len) this.dash = null; return;
+    }
+    if (this.homing) { if (steer.x || steer.z || this.path.length || this.auto) this.stopHome(); else { this.waitHome(dt); me.sync(dt); return; } }
+    const v = boon.swift > 0 ? 7.2 : 5.4; let moving = false; const hold = this.swing > 0.35 && p.busy;
     if (steer.x || steer.z) {
       this.stop(); if (blocked(me.pos.x, me.pos.z)) this.free();
       const k = hold && this.target ? 0.5 : 1; vel.x += (steer.x * v * k - vel.x) * Math.min(1, dt * 13); vel.y += (steer.z * v * k - vel.y) * Math.min(1, dt * 13); this.going = vel.length();
@@ -408,17 +456,23 @@ export class Game {
 
   private updateMob(m: MobUnit, dt: number) {
     const s = m.spec, p = m.puppet;
-    if (m.dead) { m.gone += dt; if (m.gone > 2.4) p.root.position.y = m.pos.y - (m.gone - 2.4) * 0.9; if (m.gone > s.respawn && (dist(m.pos, this.me.pos) > 9 || s.boss)) { m.dead = false; m.hp = m.max; m.back = m.shield = false; m.steps = 0; m.stun = 0; p.revive(); this.settle(m); } return; }
+    if (m.dead) { m.gone += dt; if (m.gone > 2.4) p.root.position.y = m.pos.y - (m.gone - 2.4) * 0.9; if (m.gone > s.respawn && (dist(m.pos, this.me.pos) > 9 || s.boss)) { m.dead = false; m.hp = m.max; m.back = m.shield = false; m.steps = 0; m.stun = m.slowed = m.venom.t = m.shoved.t = 0; p.revive(); this.settle(m); } return; }
     const far = dist(m.pos, this.me.pos);
     if (far > 80) return;
+    if (m.venom.t > 0 && !m.shield) {
+      const n = m.venom; n.t -= dt; if ((n.next -= dt) <= 0) { n.next = 0.5; const d = Math.max(1, Math.round(n.left / 10)); m.hp -= d; this.fx.text(m.head, String(d), 'venom', this.camera); this.fx.spark(m.chest.x, m.chest.y, m.chest.z, '#7be07a', { n: 4, speed: 1.2, up: 1 }); if (m.hp <= 0) { n.t = 0; return this.kill(m, true); } }
+    }
+    if (m.shoved.t > 0) { m.shoved.t -= dt; slide(m.pos, m.shoved.x * dt, m.shoved.z * dt); }
+    m.slowed = Math.max(0, m.slowed - dt); if (m.slowed && Math.random() < 0.25) this.fx.spark(m.pos.x, m.pos.y + 0.5, m.pos.z, '#a8e8ff', { n: 1, speed: 0.6, up: 0.6, spread: m.size, fall: 0 });
+    const pace = m.slowed ? 0.45 : 1; p.slow = pace;
     if (m.stun > 0) { m.stun -= dt; if (Math.random() < 0.2) this.fx.spark(m.pos.x, m.pos.y + m.tall, m.pos.z, '#ffe45c', { n: 1, speed: 1.6, up: 0.4, fall: 0 }); m.sync(dt); return; }
     if (m.shield) { if (m.bubble) m.bubble.scale.setScalar(1 + Math.sin(performance.now() / 200) * 0.03); m.look(this.me.pos.x, this.me.pos.z); m.sync(dt); return; }
     const away = Math.hypot(m.pos.x - m.home.x, m.pos.z - m.home.z);
     if (m.foe && (m.foe.dead || away > m.home.r + (s.boss ? 17 : 15))) { m.foe = null; m.back = true; }
     if (m.back) { m.hp = Math.min(m.max, m.hp + m.max * dt * 0.5); if (away < m.home.r * 0.7 || (m.stuck += dt) > 9) { m.back = false; m.stuck = 0; m.steps = 0; m.hp = m.max; } }
-    else if (!m.foe && s.angry && !this.me.dead && far < s.sight && this.started && !this.inTown) { m.foe = this.me; if (s.boss) { p.act('roar'); this.ui.banner(s.name, s.greets ?? ''); m.wait = 1.6; } }
-    m.next -= dt; m.wait -= dt;
-    let goal: [number, number] | null = null, speed = s.speed, moving = false;
+    else if (!m.foe && s.angry && !this.me.dead && !this.boon.hide && far < s.sight && this.started && !this.inTown) { m.foe = this.me; if (s.boss) { p.act('roar'); this.ui.banner(s.name, s.greets ?? ''); m.wait = 1.6; } }
+    m.next -= dt * pace; m.wait -= dt;
+    let goal: [number, number] | null = null, speed = s.speed * pace, moving = false;
     if (m.back) goal = [m.home.x, m.home.z];
     else if (m.foe) {
       const f = m.foe, d = dist(f.pos, m.pos), hit = s.range + f.size * 0.5;
@@ -442,7 +496,7 @@ export class Game {
   private updateBot(b: Bot, dt: number) {
     const p = b.puppet; b.next -= dt; b.wait -= dt;
     if (b.hp <= 0 && !b.dead) { b.dead = true; b.wait = 6; p.act('die'); }
-    if (b.dead) { if (b.wait < 0) { b.dead = false; b.hp = b.max; b.foe = null; b.path = []; p.revive(); b.place(FOUNTAIN.x + 6, FOUNTAIN.z - 5); } return; }
+    if (b.dead) { if (b.wait < 0) { b.dead = false; b.hp = b.max; b.foe = null; b.path = []; p.revive(); b.place(...pick(walks)); } return; }
     let moving = false; b.rush = Math.min(4.5 * facing(b) + 0.1, b.rush + 14 * dt);
     if (b.foe && (b.foe.dead || b.foe.foe === this.me || this.target === b.foe)) { if (b.foe.foe === b) b.foe.foe = null; b.foe = null; b.wait = 1 + Math.random() * 2; }
     if (b.foe) {
@@ -456,7 +510,7 @@ export class Game {
       b.hp = Math.min(b.max, b.hp + 40); b.wait = 1;
       const m = this.mobs.find((o) => o.key === LIFE[zone.id].mobs[0] && !o.dead && !o.foe && dist(o.pos, b.pos) < 13);
       if (m && Math.random() < 0.8) b.foe = m;
-      else { const spot = Math.random() < 0.5 ? pick([[-20, 6], [24, 4], [12, -6], [-12, -4]]) : pick([[7, 44], [-8, 56], [0, 30], [2, 64], [-22, 50], [20, 50], [10, 38]]); b.path = route(b.pos.x, b.pos.z, spot[0] + Math.random() * 4 - 2, spot[1] + Math.random() * 4 - 2); }
+      else { const spot = Math.random() < 0.5 ? pick([[-20, 6], [24, 4], [12, -6], [-12, -4]]) : pick(walks); b.path = route(b.pos.x, b.pos.z, spot[0] + Math.random() * 4 - 2, spot[1] + Math.random() * 4 - 2); }
     }
     if (!moving) b.rush = 0; p.ready = !!b.foe; p.gaze = b.foe ? b.foe.chest : dist(b.pos, this.me.pos) < 4 ? this.me.head : null; b.sync(dt);
   }

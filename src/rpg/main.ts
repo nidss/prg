@@ -8,10 +8,11 @@ import * as THREE from 'three';
 import { Effects } from './fx';
 import { Game, MobUnit, Unit, fresh, type Save } from './game';
 import { HAIR, EYES, Puppet, loadModels, type Look } from './models';
-import { BOTS, MOBS, PEOPLE } from './data';
+import { JOBS } from './jobs';
+import { BOTS, HEROES, MOBS, PEOPLE, type Hero } from './data';
 import { UI, about } from './ui';
 import { drop, fromFile, keep, newId, same, saves, type Saved } from './saves';
-import { World, blocked, height, wallAt, zone } from './world';
+import { PORTAL, World, blocked, height, wallAt, zone } from './world';
 import { ZONES, zoneOf, type Zone } from './zones';
 import { choose, lang, other, tr } from './lang';
 import { sfx } from '../sfx';
@@ -38,7 +39,7 @@ const bar = (k: number) => { $load.querySelector<HTMLElement>('u')!.style.width 
 await Promise.all([loadModels(first, bar), document.fonts.load('600 16px Kanit', 'Aก'), document.fonts.load('700 16px Kanit', 'Aก'), document.fonts.load('400 30px Chango')]);
 const world = new World(); world.load(first); light(first); scene.add(world.group);
 const ui = new UI(), fx = new Effects(document.querySelector('#names')!); scene.add(fx.group);
-const save: Save = fresh('Hero', { hair: 'bob', hairColor: '#5b3a2c', top: '#e79ab4', legs: '#4f6fa8', eyes: EYES[0] });
+const save: Save = fresh('Hero', HEROES[0].look);
 const game = new Game(save, fx, ui, camera); ui.game = game; scene.add(game.scene);
 
 // --- faces for the panels ------------------------------------------------------------------------------------------
@@ -47,7 +48,7 @@ function photo(key: string, dress: (p: Puppet) => void, whole = false) {
   const spec = MOBS[key], kind = spec?.rig ?? 'hero';
   const w = whole ? 300 : 200, h = whole ? 380 : 200, p = new Puppet(kind, 1, spec?.tint), s = new THREE.Scene(), c = new THREE.PerspectiveCamera(26, w / h, 0.1, 40), l = new THREE.DirectionalLight('#fff3dc', 2.7), t = new THREE.WebGLRenderTarget(w, h, { samples: 4 }), px = new Uint8Array(w * h * 4);
   dress(p); p.root.rotation.y = kind === 'hero' ? -0.28 : 0.75; l.position.set(-2, 3, 4); s.add(p.root, l, new THREE.HemisphereLight('#e2f0ff', '#c9a98a', 2)); p.still();
-  const [y, d] = kind !== 'hero' ? ({ slime: [0.45, 3], raptor: [0.85, 5.4], stego: [0.75, 6.4], tyrant: [2.1, 13], crab: [0.45, 5.9], wisp: [0.98, 4.6], golem: [1.1, 6], shroom: [0.62, 3.5], serpent: [0.95, 4.6], drone: [1.05, 5], mammoth: [1.15, 8.4], dragon: [2, 11] } as Record<string, [number, number]>)[kind] : whole ? [0.92, 4.7] : [1.27, 2.5];
+  const [y, d] = kind !== 'hero' ? ({ slime: [0.45, 3], raptor: [0.85, 5.4], stego: [0.75, 6.4], tyrant: [2.1, 13], crab: [0.45, 5.9], wisp: [0.98, 4.6], golem: [1.1, 6], shroom: [0.62, 3.5], serpent: [0.95, 4.6], drone: [1.05, 5], mammoth: [1.15, 8.4], dragon: [2, 11], glitch: [0.85, 4.6], bug: [0.45, 5.2], chat: [0.85, 4.6], popup: [1.05, 5.2], virus: [0.7, 4.2], bot: [1.2, 6], server: [1.15, 6.6] } as Record<string, [number, number]>)[kind] : whole ? [0.7, 5.3] : [1.24, 3.25];
   c.position.set(0, y + 0.1, d); c.lookAt(0, y, 0);
   const tone = renderer.toneMapping, clear = renderer.getClearAlpha(); renderer.toneMapping = THREE.NoToneMapping; renderer.setClearAlpha(0); renderer.setRenderTarget(t); renderer.clear(); renderer.render(s, c); renderer.readRenderTargetPixels(t, 0, 0, w, h, px); renderer.setRenderTarget(null); renderer.toneMapping = tone; renderer.setClearAlpha(clear);
   const e = document.createElement('canvas'); e.width = w; e.height = h; const g = e.getContext('2d')!, im = g.createImageData(w, h);
@@ -83,7 +84,7 @@ async function travel(z: Zone, then: () => void) {
 /** Step through the portal and arrive at the other town's. */
 ui.depart = async (id) => {
   if (moving) return; const z = zoneOf(id); keys.clear(); game.stop(); game.save();
-  await travel(z, () => { game.arrive(); view.yaw = -Math.PI / 2 + 0.75; ui.log(tr('Welcome to {0}.', z.name), 'good'); });
+  await travel(z, () => { game.arrive(); view.yaw = PORTAL.turn + Math.PI + 0.85; ui.log(tr('Welcome to {0}.', z.name), 'good'); });
 };
 
 // --- the camera ------------------------------------------------------------------------------------------------------
@@ -159,7 +160,7 @@ addEventListener('keydown', (e) => {
   const panel = ({ KeyB: 'bag', KeyI: 'bag', KeyJ: 'log', KeyL: 'log', KeyM: 'map', KeyH: 'help', KeyK: 'save' } as Record<string, string>)[c]; if (panel) return ui.toggle(panel);
   if (ui.busy || game.me.dead) return;
   if (c === 'Space') game.attack(); else if (c === 'Tab') game.cycle(); else if (c === 'KeyF') { const n = game.near(); if (n) game.talk(n); else if (game.atGate) game.gate(); }
-  else if (/^Digit[1-4]$/.test(c)) game.cast(Number(c[5]) - 1); else if (c === 'Digit5') game.quick('potion_hp'); else if (c === 'Digit6') game.quick('potion_mp');
+  else if (/^Digit[1-4]$/.test(c)) game.cast(Number(c[5]) - 1); else if (c === 'Digit5') game.quick('potion_hp'); else if (c === 'Digit6') game.quick('potion_mp'); else if (c === 'Digit7') game.goHome();
 });
 addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 addEventListener('visibilitychange', () => { if (document.hidden) game.save(); }); addEventListener('pagehide', () => game.save());
@@ -183,7 +184,7 @@ async function enter(slot: Saved) {
     game.s = s; game.hero = slot.hero; game.me.puppet.revive();
     // Going back to an earlier save must not cost the later one, so from here on it gets a save of its own
     game.own = slot.auto ? slot.id : own?.id ?? newId();
-    const [x, y] = s.at ?? [0, 38], ruins = y < -80, lost = ruins || blocked(x, y); game.me.place(lost ? 0 : x, lost ? 38 : y, Math.PI); if (s.hp <= 0) s.hp = game.stats.hp; game.dress(); focus.copy(game.me.pos); view.yaw = 0;
+    const home = zone.town.start, [x, y] = s.at ?? home, lost = y < -80 || blocked(x, y); game.me.place(...(lost ? home : [x, y] as const), Math.PI); if (s.hp <= 0) s.hp = game.stats.hp; game.dress(); focus.copy(game.me.pos); view.yaw = 0;
   };
   if (z.id === zone.id) stand(); else if (!await travel(z, stand)) return;
   begin();
@@ -216,24 +217,30 @@ function chooser(pick = slots[0]?.id) {
   box.onsubmit = (e) => { e.preventDefault(); const s = slots.find((x) => x.id === pick); if (s) { sfx('win'); void enter(s); } };
   show(pick); draw(); document.body.append(box);
 }
+/** The face on a card, with the outfit that hero starts in. */
+const card = (h: Hero) => { const key = 'card' + h.id; let p = photos.get(key); if (!p) photos.set(key, p = photo('hero', (q) => q.wear({ ...h.look, suit: h.suit.slice(5) }))); return p; };
 function creator() {
-  shut(); game.s = save;
-  const sw: Record<string, string[]> = { hairColor: ['#5b3a2c', '#2b2430', '#e2b357', '#c4553a', '#e88fb4', '#6d5bd0', '#4aa5a0', '#e8e4ee'], top: ['#e79ab4', '#5a8fe0', '#f2b441', '#63b56b', '#e2604f', '#8b6ad8', '#f3efe6', '#434a5e'], legs: ['#4f6fa8', '#3a3f55', '#7c5a3f', '#5c7a3c', '#8a4c6b', '#e4dccb'], eyes: EYES };
+  shut(); game.s = save; let hero = HEROES[0];
+  const sw: Record<string, string[]> = { hairColor: ['#f0b45c', '#40353a', '#c49be6', '#464a96', '#b8562e', '#5b3a2c', '#e88fb4', '#4aa5a0', '#e8e4ee'], top: ['#e79ab4', '#5a8fe0', '#f2b441', '#63b56b', '#e2604f', '#8b6ad8', '#f3efe6', '#434a5e'], legs: ['#4f6fa8', '#3a3f55', '#7c5a3f', '#5c7a3c', '#8a4c6b', '#e4dccb'], eyes: EYES };
   const box = document.createElement('form'); box.className = 'title';
   box.innerHTML = `<h1>Prior Squad<b>Online</b></h1>${tongue()}<p>${tr('Monsters made of AI mistakes have overrun the north. Make a hero and find out what went wrong.')}</p>
     <label>${tr('Name')}<input name="name" maxlength="14" autocomplete="off" placeholder="${tr('Hero')}" spellcheck="false"></label>
-    <fieldset><legend>${tr('Hair')}</legend><div class="pick">${HAIR.map((h) => `<label><input type="radio" name="hair" value="${h}" ${h === save.look.hair ? 'checked' : ''}><span>${tr({ bob: 'Bob', long: 'Long', short: 'Short', tail: 'Ponytail' }[h]!)}</span></label>`).join('')}</div></fieldset>
-    ${Object.entries(sw).map(([k, cs]) => `<fieldset><legend>${tr({ hairColor: 'Hair colour', top: 'Hoodie', legs: 'Trousers', eyes: 'Eyes' }[k]!)}</legend><div class="dots">${cs.map((c, i) => `<label style="--c:${c}"><input type="radio" name="${k}" value="${c}" ${i === 0 ? 'checked' : ''} aria-label="${tr('Colour {0}', i + 1)}"><i></i></label>`).join('')}</div></fieldset>`).join('')}
+    <fieldset class="heroes"><legend>${tr('Hero')}</legend>${HEROES.map((h) => `<label><input type="radio" name="as" value="${h.id}" ${h === hero ? 'checked' : ''}><img src="${card(h)}" alt=""><span>${tr(h.name)}</span></label>`).join('')}</fieldset>
+    <section class="kit"></section>
+    <fieldset class="cut"><legend>${tr('Hair')}</legend><div class="pick">${HAIR.map((h) => `<label><input type="radio" name="hair" value="${h}" ${h === hero.look.hair ? 'checked' : ''}><span>${tr({ bob: 'Bob', long: 'Long', short: 'Tousled', tail: 'Ponytail', knot: 'Topknot' }[h]!)}</span></label>`).join('')}</div></fieldset>
+    ${Object.entries(sw).map(([k, cs]) => `<fieldset class="${k}"><legend>${tr({ hairColor: 'Hair colour', top: 'Hoodie', legs: 'Trousers', eyes: 'Eyes' }[k]!)}</legend><div class="dots">${cs.map((c, i) => `<label style="--c:${c}"><input type="radio" name="${k}" value="${c}" ${c === hero.look[k as 'top'] ? 'checked' : ''} aria-label="${tr('Colour {0}', i + 1)}"><i></i></label>`).join('')}</div></fieldset>`).join('')}
     <p class="err" role="alert" hidden></p><button class="go">${tr('Enter {0}', ZONES[0].name)}</button>${slots.length ? `<button type="button" class="go dull" data-back>${tr('Back to saves')}</button>` : ''}`;
-  const read = () => { const f = new FormData(box), v = (k: string) => String(f.get(k)); game.s.look = { hair: v('hair'), hairColor: v('hairColor'), top: v('top'), legs: v('legs'), eyes: v('eyes') }; return v('name').trim(); };
-  box.oninput = () => { read(); game.dress(); };
-  box.onsubmit = (e) => { e.preventDefault(); if (moving) return; const s = fresh(read() || tr('Hero'), game.s.look);
-    const start = () => { game.s = s; game.hero = newId(); game.own = newId(); game.dress(); const t = game.stats; s.hp = t.hp; s.mp = t.mp; game.me.place(0, 41.5, Math.PI); }, go = () => { sfx('win'); game.me.puppet.act('cheer'); begin(); ui.toggle('help'); game.save(); };
+  const put = (all: Record<string, string>) => { for (const [k, v] of Object.entries(all)) for (const r of box.querySelectorAll<HTMLInputElement>(`[type=radio][name=${k}]`)) r.checked = r.value === v; };
+  const read = () => { const f = new FormData(box), v = (k: string) => String(f.get(k)); hero = HEROES.find((h) => h.id === v('as')) ?? hero; if (box.dataset.as !== hero.id) { box.dataset.as = hero.id; const j = JOBS[hero.id]; box.querySelector('.kit')!.innerHTML = `<ul>${j.skills.map((s) => `<li style="--c:${s.color}" title="${s.text}"><svg viewBox="0 0 24 24" fill="currentColor">${s.icon}</svg><span>${s.name}</span></li>`).join('')}</ul><p><b>${j.trait.name}</b> ${j.trait.text}</p>`; } game.s.job = hero.id; game.s.weapon = { id: hero.weapon, n: 1, r: 0 }; game.s.suit = { id: hero.suit, n: 1, r: 0 }; game.s.look = { hair: v('hair'), hairColor: v('hairColor'), top: v('top'), legs: v('legs'), eyes: v('eyes') }; return v('name').trim(); };
+  box.oninput = (e) => { const t = e.target as HTMLInputElement; if (t.name === 'as') put({ ...HEROES.find((h) => h.id === t.value)!.look }); read(); game.dress(); if (t.name === 'as') game.me.puppet.strike(); };
+  read(); game.dress();
+  box.onsubmit = (e) => { e.preventDefault(); if (moving) return; const s = fresh(read() || tr('Hero'), game.s.look, hero);
+    const start = () => { game.s = s; game.hero = newId(); game.own = newId(); game.dress(); const t = game.stats; s.hp = t.hp; s.mp = t.mp; game.me.place(...zone.town.start, Math.PI); }, go = () => { sfx('win'); game.me.puppet.act('cheer'); begin(); ui.toggle('help'); game.save(); };
     if (zone.id === ZONES[0].id) { start(); go(); } else void travel(ZONES[0], start).then((ok) => { if (ok) go(); }); };
   const back = box.querySelector<HTMLButtonElement>('[data-back]'); if (back) back.onclick = () => chooser();
-  for (const b of box.querySelectorAll<HTMLButtonElement>('.tongue button')) b.onclick = () => { if (b.lang === lang) return; const name = read(); sessionStorage.setItem('draft', JSON.stringify({ name, ...game.s.look })); choose(other.id); location.reload(); };
+  for (const b of box.querySelectorAll<HTMLButtonElement>('.tongue button')) b.onclick = () => { if (b.lang === lang) return; const name = read(); sessionStorage.setItem('draft', JSON.stringify({ name, as: hero.id, ...game.s.look })); choose(other.id); location.reload(); };
   const draft = sessionStorage.getItem('draft');             // what was picked before the language changed
-  if (draft) { sessionStorage.removeItem('draft'); for (const [k, v] of Object.entries(JSON.parse(draft) as Record<string, string>)) { const e = k === 'name' ? box.querySelector<HTMLInputElement>('[name=name]') : null; if (e) e.value = v; else for (const r of box.querySelectorAll<HTMLInputElement>(`[name=${k}]`)) r.checked = r.value === v; } read(); game.dress(); }
+  if (draft) { sessionStorage.removeItem('draft'); const { name, ...rest } = JSON.parse(draft) as Record<string, string>; box.querySelector<HTMLInputElement>('[name=name]')!.value = name; put(rest); read(); game.dress(); }
   document.body.append(box);
 }
 
@@ -247,8 +254,8 @@ function tick(dt: number) {
   camera.updateMatrixWorld(); if (mouse.on && !held.size && (mouse.next -= dt) < 0) point(); ui.frame(project); renderer.render(scene, camera);
 }
 let last = performance.now();
-renderer.setAnimationLoop((now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; tick(dt); });
+renderer.setAnimationLoop((now) => { const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; tick(dt); });
 
 if (old) await enter(old); else if (draft) creator(); else chooser();
 $load.classList.add('done');
-if (import.meta.env.DEV) { const rpg = { game, ui, view, world, renderer, tick, fx, ZONES }; Object.assign(window, { rpg, autoplay: async () => (await import('./autoplay.dev')).autoplay(rpg), tour: async (...a: unknown[]) => (await import('./tour.dev')).tour(rpg, ...(a as [string[], [number, number, number, number, number, number][]])) }); }
+if (import.meta.env.DEV) { const rpg = { game, ui, view, world, renderer, tick, fx, ZONES }; Object.assign(window, { rpg, autoplay: async () => (await import('./autoplay.dev')).autoplay(rpg), cards: async () => (await import('./tour.dev')).cards(rpg), tour: async (...a: unknown[]) => (await import('./tour.dev')).tour(rpg, ...(a as [string[], [number, number, number, number, number, number][]])) }); }

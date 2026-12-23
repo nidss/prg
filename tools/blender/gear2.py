@@ -6,6 +6,7 @@ from kit import *
 PREVIEW = '--' in sys.argv
 Model.facet = .3
 reset()
+SHINE.update({'#f3b93f': .85, '#dfe8f2': .8})
 M, G, W, W2 = '#dfe8f2', '#f3b93f', '#7b4a2b', '#5a3420'
 objs = {}
 def new(name): objs[name] = m = Model(name); return m
@@ -15,8 +16,8 @@ def blade(m, z0, z1, w, t, col, tip=.16, edge='#ffffff'):
     r = [(-w, z0), (-w * .92, z1 - tip), (0, z1), (w * .92, z1 - tip), (w, z0)]
     for s in (1, -1):
         mid = [m.bm.verts.new((0, s * t, z)) for z in (z0, z1 - tip)]; out = [m.bm.verts.new((x, 0, z)) for x, z in r]
-        for v in mid: v[m.col] = (*rgb(col), 1)
-        for v in out: v[m.col] = (*rgb(edge), 1)
+        for v in mid: v[m.col] = (*rgb(col), .3)
+        for v in out: v[m.col] = (*rgb(edge), .3)
         for f in ((out[0], out[1], mid[1], mid[0]), (out[1], out[2], mid[1]), (out[2], out[3], mid[1]), (out[3], out[4], mid[0], mid[1])):
             f = m.bm.faces.new(f if s < 0 else f[::-1])
 def grip(m, z0=-.1, z1=.1, r=.022, pommel=G):
@@ -75,6 +76,8 @@ if PREVIEW:
         for p in built.values(): p.hide_render = p is not o
         for x in made: bpy.data.objects.remove(x)
         lo, hi = [Vector([f(v.co[i] for v in o.data.vertices) for i in range(3)]) for f in (min, max)]; long = (hi - lo).z > .75
+        if n.startswith('bow'): o.data.transform(Matrix.Rotation(math.radians(-90), 4, 'Z')); o.data.update()   # seen from the side
+        lo, hi = [Vector([f(v.co[i] for v in o.data.vertices) for i in range(3)]) for f in (min, max)]
         o.rotation_euler = (0, math.radians(42), 0) if long else (0, 0, 0)
         c = (lo + hi) / 2; c = Matrix.Rotation(math.radians(42), 3, 'Y') @ c if long else c
         made = studio(160, 160, c, 5, yaw=-18 if not long else 0, pitch=22 if not long else 6, clear=True, ortho=max((hi - lo).z * .95 if long else max(hi - lo) * 1.12, .3))

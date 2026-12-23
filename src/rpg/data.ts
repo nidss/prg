@@ -1,6 +1,8 @@
 // Items, monsters, people and quests. Goldport is written out here; the other nine towns come from towns.ts.
-import { SUITS, type Tint } from './models';
+import { AS, SUITS, type Look, type Tint } from './models';
 import { TOWNS, type Q } from './towns';
+import { JOBS } from './jobs';
+import { PLANS } from './plans';
 import { ZONES } from './zones';
 import { tr, words, type Six } from './lang';
 
@@ -15,6 +17,8 @@ export interface Item {
   name: string; text: string; price: number; slot?: Slot; level?: number;
   atk?: number; def?: number; hp?: number; mp?: number; range?: number; speed?: number; shot?: string;
   heal?: number; mana?: number; stack?: boolean;
+  /** Takes its user back to town. */
+  home?: boolean;
   /** Borrowed model and picture, and how they are recoloured. */
   model?: string; tint?: Tint;
 }
@@ -26,16 +30,37 @@ export const ITEMS: Record<string, Item> = {
   staff_oak: { name: 'Prompt Staff', text: 'Ask it clearly and it answers with fire.', price: 140, slot: 'weapon', level: 2, atk: 9, mp: 20, range: 9, speed: 0.85, shot: '#7dffa8' },
   staff_star: { name: 'Attention Staff', text: 'All it needs is attention.', price: 420, slot: 'weapon', level: 5, atk: 20, mp: 45, range: 10, speed: 0.8, shot: '#ffe45c' },
   sword_rune: { name: 'Gradient Blade', text: 'It always finds the way down.', price: 460, slot: 'weapon', level: 5, atk: 25, range: 2.4, speed: 0.7 },
+  fist_test: { name: 'Test Gloves', text: 'Every bug gets hit until it passes.', price: 95, slot: 'weapon', level: 2, atk: 8, range: 2, speed: 0.58, model: 'fist' },
+  dagger_diff: { name: 'Twin Diffs', text: 'One adds, one removes.', price: 165, slot: 'weapon', level: 3, atk: 11.5, range: 2.1, speed: 0.6, model: 'dagger' },
   suit_cloth: { name: 'Pink Hoodie', text: 'What you came in.', price: 5, slot: 'suit', def: 1 },
-  suit_ranger: { name: 'Ranger Leathers', text: 'Quiet pockets, loud hat.', price: 120, slot: 'suit', level: 2, def: 6, hp: 20 },
+  suit_ranger: { name: 'Ranger Leathers', text: 'Quiet boots, many pockets.', price: 120, slot: 'suit', level: 2, def: 6, hp: 20 },
   suit_mage: { name: 'Embedding Robe', text: 'Woven in 1,536 dimensions.', price: 260, slot: 'suit', level: 4, def: 8, hp: 15, mp: 60 },
   suit_knight: { name: 'Guardrail Plate', text: 'Keeps bad input out.', price: 300, slot: 'suit', level: 4, def: 14, hp: 60 },
+  suit_brawler: { name: 'Unit Test Gi', text: 'Light enough to run again and again.', price: 140, slot: 'suit', level: 2, def: 7, hp: 30 },
+  suit_shadow: { name: 'Dark Mode', text: 'Easy on the eyes. Hard on everyone else.', price: 230, slot: 'suit', level: 3, def: 9, hp: 25, mp: 25 },
   potion_hp: { name: 'Health Potion', text: 'Restores 60 HP, or a quarter of your health if that is more.', price: 12, heal: 60, stack: true },
   potion_mp: { name: 'Mana Potion', text: 'Restores 40 MP, or a quarter of your mana if that is more.', price: 14, mana: 40, stack: true },
   elixir: { name: 'Golden Elixir', text: 'Restores 200 HP and 100 MP, or two thirds if that is more.', price: 60, heal: 200, mana: 100, stack: true },
+  warp: { name: 'Home Link', text: 'Opens a way back to the town square. Stand still for 3 seconds; a blow or a step breaks it.', price: 30, home: true, stack: true },
   chip: { name: 'Old GPU', text: 'Miners left it behind. Sells well.', price: 9, stack: true },
   core: { name: 'Weight Crystal', text: 'Trained parameters, still warm. Sells very well.', price: 45, stack: true },
 };
+
+/** Who a player can start as: a face, an outfit and something to fight with. */
+export interface Hero { id: string; name: string; weapon: string; suit: string; look: Look }
+const START = { top: '#e79ab4', legs: '#4f6fa8' };
+export const HEROES: Hero[] = [
+  { id: 'knight', name: 'Swordsman', weapon: 'sword_new', suit: 'suit_new_knight', look: { hair: 'short', hairColor: '#f0b45c', eyes: '#2f6fe0', ...START } },
+  { id: 'brawler', name: 'Fighter', weapon: 'fist_new', suit: 'suit_new_brawler', look: { hair: 'knot', hairColor: '#40353a', eyes: '#e08a1c', ...START } },
+  { id: 'mage', name: 'Witch', weapon: 'staff_new', suit: 'suit_new_mage', look: { hair: 'bob', hairColor: '#c49be6', eyes: '#a03be0', ...START } },
+  { id: 'shadow', name: 'Shadow', weapon: 'dagger_new', suit: 'suit_new_shadow', look: { hair: 'bob', hairColor: '#464a96', eyes: '#e08a1c', ...START } },
+  { id: 'ranger', name: 'Archer', weapon: 'bow_new', suit: 'suit_new_ranger', look: { hair: 'tail', hairColor: '#b8562e', eyes: '#6cb52c', ...START } },
+  { id: 'cloth', name: 'Newcomer', weapon: 'sword_wood', suit: 'suit_cloth', look: { hair: 'long', hairColor: '#5b3a2c', eyes: '#8a5fc0', ...START } },
+];
+const NEW: Record<string, Partial<Item>> = { sword: { atk: 4, range: 2.1, speed: 0.75, model: 'sword_iron' }, fist: { atk: 3.2, range: 2, speed: 0.6, model: 'fist' }, staff: { atk: 3.6, range: 9, speed: 0.85, mp: 10, shot: '#ffe45c', model: 'staff_star' }, dagger: { atk: 3.3, range: 2.1, speed: 0.62, model: 'dagger' }, bow: { atk: 3.6, range: 10, speed: 0.85, shot: '#ffe9a8', model: 'bow' } };
+const WORDS: Record<string, [string, string]> = { sword: ["Squire's Sword", 'Freshly polished, never used.'], fist: ['Sparring Wraps', 'Washed once. Probably.'], staff: ['Star Wand', 'It glows when you ask nicely.'], dagger: ['Paper Cutters', 'Sharp enough for a start.'], bow: ['Practice Bow', 'Mostly hits what you point at.'], knight: ["Squire's Tunic", 'The scarf does half the work.'], brawler: ['Sparring Vest', 'Room to kick in.'], mage: ["Apprentice's Cape", 'The hat came with it.'], shadow: ['Alley Cat Hood', 'The ears are for hearing better.'], ranger: ['Forest Cape', 'Smells of leaves.'] };
+for (const [k, it] of Object.entries(NEW)) ITEMS[k + '_new'] = { name: WORDS[k][0], text: WORDS[k][1], price: 10, slot: 'weapon', ...it };
+for (const k of ['knight', 'brawler', 'mage', 'shadow', 'ranger']) { ITEMS['suit_new_' + k] = { name: WORDS[k][0], text: WORDS[k][1], price: 5, slot: 'suit', def: 1, model: 'suit_' + k }; SUITS['new_' + k] = { base: k, tint: null }; }
 
 export interface Mob {
   name: string; level: number; hp: number; atk: number; xp: number; gold: [number, number]; speed: number; range: number; every: number; sight: number;
@@ -43,32 +68,27 @@ export interface Mob {
 }
 export const MOBS: Record<string, Mob> = {
   slime: { name: 'Token Slime', rig: 'slime', level: 1, hp: 34, atk: 5, xp: 14, gold: [2, 7], speed: 1.9, range: 1.5, every: 1.7, sight: 0, scale: 1, size: 0.55, tall: 1.2, respawn: 14,
-    zone: [{ x: -26, z: 3, r: 13, n: 7 }, { x: 27, z: 0, r: 13, n: 7 }, { x: 4, z: -9, r: 6, n: 2 }], loot: [['potion_hp', 0.22], ['potion_mp', 0.12], ['chip', 0.2], ['sword_iron', 0.05], ['suit_ranger', 0.035], ['staff_oak', 0.03]] },
+    zone: [{ x: -26, z: 3, r: 13, n: 7 }, { x: 27, z: 0, r: 13, n: 7 }, { x: 4, z: -9, r: 6, n: 2 }], loot: [['potion_hp', 0.22], ['potion_mp', 0.12], ['warp', 0.05], ['chip', 0.2], ['sword_iron', 0.04], ['fist_test', 0.03], ['suit_ranger', 0.025], ['suit_brawler', 0.02], ['staff_oak', 0.03]] },
   raptor: { name: 'Overfit Raptor', rig: 'raptor', level: 3, hp: 92, atk: 14, xp: 34, gold: [6, 16], speed: 3.9, range: 1.9, every: 1.3, sight: 8, scale: 1, size: 0.7, tall: 1.75, respawn: 20, angry: true,
-    zone: [{ x: -38, z: -52, r: 11, n: 5 }, { x: -34, z: -78, r: 12, n: 5 }], loot: [['potion_hp', 0.3], ['chip', 0.3], ['bow', 0.07], ['axe', 0.07], ['suit_ranger', 0.07], ['staff_oak', 0.05], ['core', 0.04]] },
-  stego: { name: 'Data Leaker', rig: 'stego', level: 5, hp: 210, atk: 23, xp: 74, gold: [14, 32], speed: 2.1, range: 2.5, every: 1.9, sight: 0, scale: 1.25, size: 1.1, tall: 2.35, respawn: 26,
-    zone: [{ x: 38, z: -54, r: 12, n: 4 }, { x: 36, z: -82, r: 12, n: 4 }], loot: [['potion_hp', 0.35], ['elixir', 0.1], ['core', 0.18], ['suit_knight', 0.07], ['suit_mage', 0.07], ['staff_star', 0.03], ['sword_rune', 0.03]] },
+    zone: [{ x: -38, z: -52, r: 11, n: 5 }, { x: -34, z: -78, r: 12, n: 5 }], loot: [['potion_hp', 0.3], ['warp', 0.07], ['chip', 0.3], ['bow', 0.06], ['axe', 0.05], ['dagger_diff', 0.05], ['suit_ranger', 0.04], ['suit_brawler', 0.04], ['staff_oak', 0.04], ['core', 0.04]] },
+  stego: { name: 'Data Leaker', rig: 'server', level: 5, hp: 210, atk: 23, xp: 74, gold: [14, 32], speed: 2.1, range: 2.3, every: 1.9, sight: 0, scale: 0.95, size: 0.9, tall: 2.2, respawn: 26,
+    zone: [{ x: 38, z: -54, r: 12, n: 4 }, { x: 36, z: -82, r: 12, n: 4 }], loot: [['potion_hp', 0.35], ['warp', 0.09], ['elixir', 0.1], ['core', 0.18], ['suit_knight', 0.06], ['suit_mage', 0.06], ['suit_shadow', 0.05], ['staff_star', 0.03], ['sword_rune', 0.03]] },
   tyrant: { name: 'The Hallucinator', rig: 'tyrant', greets: 'Absolutely certain. Usually wrong.', falls: 'The Hallucinator has been fact-checked', level: 7, hp: 1500, atk: 35, xp: 620, gold: [150, 260], speed: 3.1, range: 4, every: 2, sight: 13, scale: 1, size: 1.9, tall: 4.2, respawn: 90, boss: true, angry: true,
-    zone: [{ x: 0, z: -103, r: 4, n: 1 }], loot: [['sword_rune', 0.5], ['staff_star', 0.5], ['suit_knight', 0.4], ['suit_mage', 0.4], ['core', 1], ['elixir', 1]] },
+    zone: [{ x: 0, z: -103, r: 4, n: 1 }], loot: [['sword_rune', 0.5], ['staff_star', 0.5], ['suit_knight', 0.4], ['suit_mage', 0.4], ['core', 1], ['elixir', 1], ['warp', 1]] },
 };
 
-export interface Skill { id: string; name: string; text: string; mp: number; cd: number; level: number; icon: string; color: string }
-export const SKILLS: Skill[] = [
-  { id: 'slash', name: 'Power Prompt', text: 'One strike for 190% damage.', mp: 6, cd: 4, level: 1, color: '#ff9a3d', icon: '<path d="M4 20 15 9l1-5 4 4-5 1L4 20z"/><path d="M4 13c1-6 6-9 9-9-4 2-7 5-9 9zM11 20c6-1 9-6 9-9-2 4-5 7-9 9z"/>' },
-  { id: 'spin', name: 'Batch Whirl', text: 'Spin and hit everything near you for 140%.', mp: 12, cd: 8, level: 2, color: '#4fc3ff', icon: '<path d="M12 3a9 9 0 0 1 9 9h-3a6 6 0 0 0-10-4.5L10 10H3V3l3 2.400A9 9 0 0 1 12 3zM12 21a9 9 0 0 1-9-9h3a6 6 0 0 0 10 4.500L14 14h7v7l-3-2.400A9 9 0 0 1 12 21z"/>' },
-  { id: 'heal', name: 'Fine-tune', text: 'Recover 40% of your health.', mp: 15, cd: 14, level: 3, color: '#66e07a', icon: '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>' },
-  { id: 'nova', name: 'Deploy to Prod', text: 'Call down a star on your target for 320% around it.', mp: 24, cd: 18, level: 4, color: '#c77bff', icon: '<path d="m12 2 2.600 6.800L22 9.300l-5.700 4.600L18.200 21 12 17l-6.200 4 1.900-7.100L2 9.300l7.400-.5z"/>' },
-];
 
 export interface Goal { kind: 'kill' | 'quiz' | 'item' | 'talk' | 'repo'; what: string; n: number; text: string }
 export interface Quest { id: string; town: string; from: string; to?: string; name: string; text: string; done: string; level: number; after?: string; goals: Goal[]; xp: number; gold: number; items?: [string, number, Rarity?][] }
 
 export interface Person { id: string; town: string; name: string; job: string; x: number; z: number; turn: number; look: import('./models').Look; weapon?: string; hello: string; shop?: boolean }
+/** Where the plan of a town puts its guard, teacher, shopkeeper and builder. */
+const post = (town: string, i: number) => { const [x, z, turn] = PLANS[town].people[i]; return { x, z, turn: (turn * Math.PI) / 180 }; };
 export const PEOPLE: Person[] = [
-  { id: 'byte', town: 'golang', name: 'Captain Byte', job: 'Town Guard', x: 3.6, z: 27.5, turn: -2.2, look: { eyes: '#3a86cc', hair: 'short', hairColor: '#5b3a2c', top: '#fff', legs: '#fff', suit: 'knight', cape: '#3b57c4' }, weapon: 'sword_iron', hello: 'Stay inside the walls if you like quiet. Outside, the models have gone wild.' },
-  { id: 'sage', town: 'golang', name: 'Sage Vector', job: 'AI Academy', x: 3.4, z: 64.5, turn: 2.8, look: { eyes: '#5c5a68', hair: 'long', hairColor: '#e8e4f0', top: '#fff', legs: '#fff', suit: 'mage' }, weapon: 'staff_star', hello: 'Every monster out there is a mistake somebody made while building an AI. Learn the mistake and the monster loses its teeth.' },
-  { id: 'mira', town: 'golang', name: 'Mira', job: 'Merchant', x: 11.8, z: 37.2, turn: -1.57, look: { eyes: '#3f9a70', hair: 'tail', hairColor: '#d9713a', top: '#f3c14b', legs: '#7a4a68' }, hello: 'Potions, blades, slightly used hardware. I buy too.', shop: true },
-  { id: 'repo', town: 'golang', name: 'Archivist Repo', job: 'Guild of Builders', x: -6.5, z: 46.5, turn: 0.7, look: { eyes: '#c8843a', hair: 'bob', hairColor: '#2f3553', top: '#4c9d8e', legs: '#3a3f5c' }, hello: 'Reading about AI is fine. Shipping something is better.' },
+  { id: 'byte', town: 'golang', name: 'Captain Byte', job: 'Town Guard', ...post('golang', 0), look: { eyes: '#3a86cc', hair: 'short', hairColor: '#5b3a2c', top: '#fff', legs: '#fff', suit: 'knight' }, weapon: 'sword_iron', hello: 'Stay inside the walls if you like quiet. Outside, the models have gone wild.' },
+  { id: 'sage', town: 'golang', name: 'Sage Vector', job: 'AI Academy', ...post('golang', 1), look: { eyes: '#5c5a68', hair: 'long', hairColor: '#e8e4f0', top: '#fff', legs: '#fff', suit: 'mage' }, weapon: 'staff_star', hello: 'Every monster out there is a mistake somebody made while building an AI. Learn the mistake and the monster loses its teeth.' },
+  { id: 'mira', town: 'golang', name: 'Mira', job: 'Merchant', ...post('golang', 2), look: { eyes: '#3f9a70', hair: 'tail', hairColor: '#d9713a', top: '#f3c14b', legs: '#7a4a68' }, hello: 'Potions, blades, slightly used hardware. I buy too.', shop: true },
+  { id: 'repo', town: 'golang', name: 'Archivist Repo', job: 'Guild of Builders', ...post('golang', 3), look: { eyes: '#c8843a', hair: 'bob', hairColor: '#2f3553', top: '#4c9d8e', legs: '#3a3f5c' }, hello: 'Reading about AI is fine. Shipping something is better.' },
   { id: 'lin', town: 'golang', name: 'Scout Lin', job: 'North Watch', x: 5.4, z: -41.5, turn: -0.9, look: { eyes: '#8a5fc0', hair: 'tail', hairColor: '#3b2a24', top: '#fff', legs: '#fff', suit: 'ranger' }, weapon: 'bow', hello: 'West are the raptors, fast and narrow-minded. East are the leakers, slow and full of secrets. North... do not go north alone.' },
 ];
 
@@ -93,7 +113,7 @@ export const QUESTS: Quest[] = [
     goals: [{ kind: 'repo', what: 'github', n: 1, text: 'Hand in a GitHub repository' }], xp: 160, gold: 200, items: [['staff_star', 1, 2]] },
   { id: 'q10', town: 'golang', from: 'sage', after: 'q8', name: 'Tools and Agents', level: 5, text: 'One more lesson. Models that search, call tools and check their own work. Show me you know where they help and where they trip.', done: 'I have nothing left to teach you about this. Go and see the ruins.',
     goals: [{ kind: 'quiz', what: 'agents', n: 4, text: 'Answer Sage Vector on RAG, tools and agents' }], xp: 180, gold: 120, items: [['sword_rune', 1, 1]] },
-  { id: 'q11', town: 'golang', from: 'lin', after: 'q7', name: 'The Hallucinator', level: 5, text: 'It lives in the ruins to the north and it is never in doubt. When it wraps itself in a confident claim, blades slide off. Find what is wrong with the claim and the shield breaks.', done: 'You argued with it and won. They will be singing about this at the fountain.',
+  { id: 'q11', town: 'golang', from: 'lin', after: 'q7', name: 'The Hallucinator', level: 5, text: 'It lives in the ruins to the north and it is never in doubt. When it wraps itself in a confident claim, blades slide off. Find what is wrong with the claim and the shield breaks.', done: 'You argued with it and won. They will be singing about this in the plaza.',
     goals: [{ kind: 'kill', what: 'tyrant', n: 1, text: 'Defeat The Hallucinator in the northern ruins' }], xp: 700, gold: 400, items: [['sword_rune', 1, 3], ['elixir', 5]] },
 ];
 
@@ -151,19 +171,21 @@ const FIRST: Ask[] = [
 ];
 
 export const BOTS = [
-  { name: 'Pixelated', look: { eyes: '#3a86cc', hair: 'short', hairColor: '#e0b24a', top: '#4a7fd6', legs: '#4a4a5c' }, weapon: 'sword_iron' },
+  { name: 'Pixelated', look: { eyes: '#e08a1c', hair: 'knot', hairColor: '#40353a', top: '#fff', legs: '#fff', suit: 'brawler' }, weapon: 'fist_test' },
   { name: 'NongKhao', look: { eyes: '#5c5a68', hair: 'tail', hairColor: '#2c2430', top: '#fff', legs: '#fff', suit: 'ranger' }, weapon: 'bow' },
-  { name: 'ZeroShot', look: { eyes: '#8a5fc0', hair: 'bob', hairColor: '#6a4cc9', top: '#fff', legs: '#fff', suit: 'mage' }, weapon: 'staff_oak' },
-  { name: 'MaMuang', look: { eyes: '#3f9a70', hair: 'long', hairColor: '#b5482f', top: '#f2a93b', legs: '#5c7a3c' }, weapon: 'axe' },
-  { name: 'SirCommit', look: { eyes: '#cf4a48', hair: 'short', hairColor: '#333333', top: '#fff', legs: '#fff', suit: 'knight', cape: '#c2383a' }, weapon: 'sword_iron' },
+  { name: 'ZeroShot', look: { eyes: '#8a5fc0', hair: 'bob', hairColor: '#e88fb4', top: '#fff', legs: '#fff', suit: 'mage' }, weapon: 'staff_star' },
+  { name: 'MaMuang', look: { eyes: '#3f9a70', hair: 'long', hairColor: '#464a96', top: '#fff', legs: '#fff', suit: 'shadow' }, weapon: 'dagger_diff' },
+  { name: 'SirCommit', look: { eyes: '#cf4a48', hair: 'short', hairColor: '#333333', top: '#fff', legs: '#fff', suit: 'knight' }, weapon: 'sword_iron' },
 ];
-export const CHATTER = ['anyone selling a Rare bow?', 'slimes respawn so fast lol', 'raptors hit hard, bring potions', 'who wants to try the ruins later', 'got an Uncommon axe!!', 'read the claim, THEN hit the boss', 'the fountain is so pretty', 'my prompt staff keeps saying "as requested"', 'brb feeding my GPU', 'Sage Vector knows everything', 'wtb elixir', 'overfit raptor chased me to the bridge'];
+export const CHATTER = ['anyone selling a Rare bow?', 'slimes respawn so fast lol', 'raptors hit hard, bring potions', 'who wants to try the ruins later', 'got an Uncommon axe!!', 'read the claim, THEN hit the boss', 'the hologram in the plaza is so pretty', 'my prompt staff keeps saying "as requested"', 'brb feeding my GPU', 'Sage Vector knows everything', 'wtb elixir', 'overfit raptor chased me to the bridge'];
+
+for (const [id, it] of Object.entries(ITEMS)) if (it.model && it.slot === 'weapon') AS[id] = it.model;
 
 // --- another language: the same tables with other words ----------------------------------------------------------
 if (words) {
   const w = words, f = w.first, six = (list: Ask[], by: Six[]) => list.forEach((x, i) => { const [q, a, b, c, d, why] = by[i]; Object.assign(x, { q, a: [a, b, c, d], why }); });
   for (const [k, [name, text]] of Object.entries(w.items)) Object.assign(ITEMS[k], { name, text });
-  for (const s of SKILLS) [s.name, s.text] = w.skills[s.id];
+  for (const [id, j] of Object.entries(JOBS)) { [j.trait.name, j.trait.text] = w.skills['trait_' + id]; for (const s of j.skills) [s.name, s.text] = w.skills[s.id]; }
   for (const [k, name] of Object.entries(f.mobs)) MOBS[k].name = name;
   [MOBS.tyrant.greets, MOBS.tyrant.falls] = f.boss;
   for (const p of PEOPLE) [p.name, p.job, p.hello] = f.people[p.id];
@@ -184,7 +206,7 @@ export const CLAIMS: Record<string, Ask[]> = { golang: FIRST };
 const ask = ([q, right, b, c, d, why]: Q): Ask => ({ q, a: [right, b, c, d], why });
 /** Which monsters live in a town, from small to boss, what it sells and what people say there. */
 export const LIFE: Record<string, { mobs: [string, string, string, string]; stock: string[]; chat: string[]; shop: string }> = {
-  golang: { mobs: ['slime', 'raptor', 'stego', 'tyrant'], stock: ['sword_iron', 'staff_oak', 'bow', 'axe', 'suit_ranger', 'suit_mage', 'suit_knight'], chat: [], shop: words?.first.shop ?? "Mira's Wares" },
+  golang: { mobs: ['slime', 'raptor', 'stego', 'tyrant'], stock: ['sword_iron', 'fist_test', 'staff_oak', 'bow', 'axe', 'dagger_diff', 'suit_ranger', 'suit_brawler', 'suit_shadow', 'suit_mage', 'suit_knight'], chat: [], shop: words?.first.shop ?? "Mira's Wares" },
 };
 const SPOTS = [
   [{ x: -26, z: 3, r: 13, n: 7 }, { x: 27, z: 0, r: 13, n: 6 }, { x: 4, z: -9, r: 6, n: 2 }], [{ x: -38, z: -52, r: 11, n: 5 }, { x: -34, z: -78, r: 12, n: 5 }], [{ x: 38, z: -54, r: 12, n: 4 }, { x: 36, z: -82, r: 12, n: 4 }],
@@ -193,12 +215,13 @@ const SPOTS = [
 const BODY: Record<string, [tall: number, size: number, reach: number, every: number, speed: number]> = {
   slime: [1.2, 0.55, 1.5, 1.7, 1.9], raptor: [1.75, 0.7, 1.9, 1.3, 3.9], stego: [1.9, 0.9, 2, 1.9, 2.1], tyrant: [4.2, 1.9, 4, 2, 3.1], crab: [1, 0.75, 1.7, 1.4, 2.6], wisp: [1.9, 0.5, 1.8, 1.5, 3], golem: [2.2, 0.85, 1.9, 2.1, 1.9],
   shroom: [1.15, 0.55, 1.4, 1.5, 2.2], serpent: [1.7, 0.75, 1.9, 1.6, 2.4], drone: [1.95, 0.6, 1.7, 1.4, 3.4], mammoth: [2.2, 1.1, 2.3, 2.1, 2.2], dragon: [3.6, 1.6, 3.4, 2, 3],
+  glitch: [1.7, 0.6, 1.7, 1.5, 2.8], bug: [1.05, 0.75, 1.7, 1.4, 3], chat: [1.75, 0.6, 1.7, 1.4, 3.5], popup: [1.75, 0.65, 1.8, 1.5, 2.9], virus: [1.35, 0.6, 1.6, 1.4, 3.4], bot: [2.45, 0.7, 1.8, 1.9, 2.2], server: [2.3, 0.95, 2.1, 2.1, 2],
 };
 const MANNER = [[0, 0.95, 3.6, 0.7], [8, 1.2, 5, 0.85], [0, 1.45, 7, 1.15], [14, 1.4, 34, 7]] as const, near = (n: number) => Math.round(n / 5) * 5;
 
 for (const t of TOWNS) {
   const zone = ZONES.find((z) => z.id === t.id)!, lo = zone.level[0], id = t.id, keys = [1, 2, 3, 4].map((n) => `${id}_${n}`) as [string, string, string, string], keep = 'mat_' + id, suit = 'suit_' + id, [arm, armName, armText, shot] = t.gear.weapon;
-  const far = /^(staff|bow)/.test(arm), heavy = arm.startsWith('axe'), [suitName, suitText, base, tint] = t.gear.suit, wear = { knight: [3.1, 13, 0], ranger: [2.4, 9, 2], mage: [1.9, 6, 9] }[base];
+  const far = /^(staff|bow)/.test(arm), heavy = arm.startsWith('axe'), [suitName, suitText, base, tint] = t.gear.suit, wear = { knight: [3.1, 13, 0], ranger: [2.4, 9, 2], mage: [1.9, 6, 9], brawler: [2.6, 11, 0], shadow: [2.2, 8, 4] }[base];
   ITEMS[arm] = { name: armName, text: armText, price: near(lo * 85), slot: 'weapon', level: lo, atk: Math.round(lo * (heavy ? 6.8 : far ? 4.3 : 5.2)), mp: arm.startsWith('staff') ? lo * 7 : undefined, range: far ? 10 : 2.4, speed: heavy ? 1 : far ? 0.82 : 0.7, shot };
   ITEMS[suit] = { name: suitName, text: suitText, price: near(lo * 80), slot: 'suit', level: lo, def: Math.round(lo * wear[0]), hp: Math.round(lo * wear[1]), mp: wear[2] ? lo * wear[2] : undefined, model: 'suit_' + base, tint };
   ITEMS[keep] = { name: t.gear.keep[0], text: t.gear.keep[1], price: 6 + lo * 3, stack: true };
@@ -209,11 +232,11 @@ for (const t of TOWNS) {
       name, rig, tint: color, scale, level, hp: Math.round((5 + 8.2 * level) * tough), atk: Math.round(0.055 * (92 + 30 * level) * (40 + 4.2 * level) / 40 * bite), xp: Math.round(need / 18 * worth), gold: boss ? [level * 20, level * 32] : [level, level * 3],
       speed: boss ? 3.1 : speed, range: reach * (boss ? 0.55 * scale + 0.4 : scale ** 0.6), every, sight, size: size * scale * (boss ? 0.85 : 1), tall: tall * scale, respawn: boss ? 90 : 14 + i * 5, boss, angry: i === 1 || boss, greets: t.boss.greets, falls: t.boss.falls,
       zone: boss ? [{ x: zone.ax, z: -103, r: 4, n: 1 }] : SPOTS[i],
-      loot: boss ? [[arm, 0.6], [suit, 0.6], ['elixir', 1], ['elixir', 0.6], ['core', 1], [keep, 1]] : [['potion_hp', 0.26], ['potion_mp', 0.12], ['elixir', 0.03 + i * 0.03], [keep, 0.34], ['core', 0.03 + i * 0.05], [arm, 0.03 + i * 0.012], [suit, 0.03 + i * 0.012]],
+      loot: boss ? [[arm, 0.6], [suit, 0.6], ['elixir', 1], ['elixir', 0.6], ['core', 1], ['warp', 1], [keep, 1]] : [['potion_hp', 0.26], ['potion_mp', 0.12], ['warp', 0.05 + i * 0.02], ['elixir', 0.03 + i * 0.03], [keep, 0.34], ['core', 0.03 + i * 0.05], [arm, 0.03 + i * 0.012], [suit, 0.03 + i * 0.012]],
     };
   });
-  const at: [number, number, number][] = [[3.6, 27.5, -2.2], [3.4, 64.5, 2.8], [12.6, 43.6, -1.4], [-6.5, 46.5, 0.7], [5.4, -41.5, -0.9]], who = ['guard', 'teacher', 'shop', 'builder', 'scout'].map((n) => `${id}_${n}`);
-  t.people.forEach(([name, job, look, hello, weapon], i) => PEOPLE.push({ id: who[i], town: id, name, job, x: at[i][0], z: at[i][1], turn: at[i][2], look: { ...look, suit: look.suit?.replace('suit_', '') }, hello, weapon, shop: i === 2 }));
+  const who = ['guard', 'teacher', 'shop', 'builder', 'scout'].map((n) => `${id}_${n}`);
+  t.people.forEach(([name, job, look, hello, weapon], i) => PEOPLE.push({ id: who[i], town: id, name, job, ...(i < 4 ? post(id, i) : { x: 5.4, z: -41.5, turn: -0.9 }), look: { ...look, suit: look.suit?.replace('suit_', '') }, hello, weapon, shop: i === 2 }));
   ASK[id + '1'] = t.quiz[0].map(ask); ASK[id + '2'] = t.quiz[1].map(ask); CLAIMS[id] = t.claims.map(ask);
   LIFE[id] = { mobs: keys, stock: ['elixir', arm, suit], chat: t.chat, shop: `${t.people[2][0]}: ${t.people[2][1]}` };
   const [m1, m2, m3, m4] = t.mobs.map((m) => m[0]), need = xpFor(lo), many = (n: string) => n + (words ? '' : /(s|x)$/.test(n) ? '' : 's');

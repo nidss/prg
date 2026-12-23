@@ -3,6 +3,7 @@ import { ITEMS, QUESTS, xpFor, type Rarity, type Slot } from './data';
 import { EYES, HAIR } from './models';
 import { ZONES } from './zones';
 import { BAG, type Save, type Stack } from './game';
+import { JOBS, jobOf } from './jobs';
 
 export interface Saved { id: string; /** The same for all saves of one character. */ hero: string; auto: boolean; time: number; data: Save }
 const KEY = 'prior-squad-save:', FIRST = 'prior-squad-rpg-v1';      // the second one held the only save before there were several
@@ -27,7 +28,7 @@ export function clean(x: unknown): Save | null {
   }
   const at = Array.isArray(s.at) && s.at.length === 2 && s.at.every((v) => typeof v === 'number' && Number.isFinite(v)) ? s.at as [number, number] : undefined;
   return {
-    name: text(s.name, 14).trim() || 'Hero', look: { hair: HAIR.includes(k.hair as string) ? k.hair as string : HAIR[0], hairColor: color(k.hairColor, '#5b3a2c'), top: color(k.top, '#e79ab4'), legs: color(k.legs, '#4f6fa8'), eyes: color(k.eyes, EYES[0]) },
+    name: text(s.name, 14).trim() || 'Hero', job: typeof s.job === 'string' && Object.hasOwn(JOBS, s.job) ? s.job : jobOf(stack(s.weapon, 'weapon')?.id), look: { hair: HAIR.includes(k.hair as string) ? k.hair as string : HAIR[0], hairColor: color(k.hairColor, '#5b3a2c'), top: color(k.top, '#e79ab4'), legs: color(k.legs, '#4f6fa8'), eyes: color(k.eyes, EYES[0]) },
     level, xp: Math.round(num(s.xp, 0, xpFor(level) - 1)), hp: num(s.hp, 0, 1e6), mp: num(s.mp, 0, 1e6), gold: Math.round(num(s.gold, 0, 1e9)), bag: [...bag, ...Array<null>(BAG - bag.length).fill(null)],
     weapon: stack(s.weapon, 'weapon'), suit: stack(s.suit, 'suit'), quests, ...(Object.keys(repos).length ? { repos } : {}), ...(typeof s.repo === 'string' ? { repo: text(s.repo, 300) } : {}),
     zone: ZONES.find((z) => z.id === s.zone)?.id ?? ZONES[0].id, ...(at ? { at } : {}),

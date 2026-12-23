@@ -1,6 +1,7 @@
-import { ASK, CLAIMS, ITEMS, LIFE, MOBS, PEOPLE, QUESTS, RARITY, SKILLS, xpFor, type Ask, type Quest } from './data';
+import { JOBS } from './jobs';
+import { ASK, CLAIMS, ITEMS, LIFE, MOBS, PEOPLE, QUESTS, HEROES, RARITY, xpFor, type Ask, type Quest } from './data';
 import { MobUnit, Npc, type Game, type Save, type Stack } from './game';
-import { ARENA, mapPicture, toMap, zone } from './world';
+import { ARENA, PORTAL, mapPicture, toMap, zone } from './world';
 import { ZONES, zoneOf } from './zones';
 import { drop, newId, saves, toFile, type Saved } from './saves';
 import { choose, lang, other, tr } from './lang';
@@ -10,7 +11,7 @@ import { parseGithub } from '../state';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const $ = <T extends HTMLElement>(q: string, from: ParentNode = document) => from.querySelector<T>(q)!;
 const shuffle = <T>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const BAR = [['1', 0], ['2', 1], ['3', 2], ['4', 3]] as const;
+const POTIONS = [['potion_hp', '5'], ['potion_mp', '6'], ['warp', '7']];
 const icon = (id: string) => `assets/rpg/${ITEMS[id]?.model ?? id}.png`;
 /** An item's picture, recoloured the way its model is. */
 const pic = (id: string, alt = '') => { const t = ITEMS[id].tint; return `<img src="${icon(id)}" alt="${alt}"${t ? ` style="filter:hue-rotate(${t.hue}deg) saturate(${t.sat}) brightness(${t.light})"` : ''}>`; };
@@ -38,13 +39,13 @@ export class UI {
 
   build() {
     this.root.innerHTML = `
-      <section class="me"><button class="mug" data-do="bag" aria-label="${tr('Bag')}"><img alt=""></button><b class="lv"></b><div><h2></h2><div class="bar hp"><i></i><span></span></div><div class="bar mp"><i></i><span></span></div></div></section>
+      <section class="me"><button class="mug" data-do="bag" aria-label="${tr('Bag')}"><img alt=""></button><b class="lv"></b><div><h2></h2><div class="bar hp"><i></i><span></span></div><div class="bar mp"><i></i><span></span></div><div class="boons"></div></div></section>
       <section class="foe" hidden><img alt=""><div><h2></h2><div class="bar hp"><i></i><span></span></div></div></section>
       <section class="mini"><canvas width="360" height="360"></canvas><h3></h3><nav><button data-do="map" title="M">${tr('Map')}</button><button data-do="log" title="J">${tr('Quests')}</button><button data-do="save" title="K">${tr('Save')}</button><button data-do="help" title="H">${tr('Help')}</button><button data-do="lang" lang="${other.id}" title="${other.name}">${other.id === 'th' ? 'ไทย' : 'EN'}</button></nav></section>
       <section class="track"></section>
       <section class="chat" aria-live="off"></section>
-      <section class="low"><div class="skills">${BAR.map(([k, i]) => `<button class="slot skill" data-skill="${i}" style="--c:${SKILLS[i].color}"><svg viewBox="0 0 24 24" fill="currentColor">${SKILLS[i].icon}</svg><kbd>${k}</kbd><em></em><s></s></button>`).join('')}
-        <button class="slot" data-quick="potion_hp"><img src="${icon('potion_hp')}" alt=""><kbd>5</kbd><u></u><s></s></button><button class="slot" data-quick="potion_mp"><img src="${icon('potion_mp')}" alt=""><kbd>6</kbd><u></u><s></s></button>
+      <section class="low"><div class="skills">${[0, 1, 2, 3].map((i) => `<button class="slot skill" data-skill="${i}"><svg viewBox="0 0 24 24" fill="currentColor"></svg><kbd>${i + 1}</kbd><em></em><s></s></button>`).join('')}
+        ${POTIONS.map(([id, k]) => `<button class="slot" data-quick="${id}" data-tip="${id},0" aria-label="${ITEMS[id].name}"><img src="${icon(id)}" alt=""><kbd>${k}</kbd><u></u><s></s></button>`).join('')}
         <button class="slot bagbtn" data-do="bag" title="${tr('Bag')}"><img src="${icon('chest')}" alt=""><kbd>B</kbd></button></div><div class="exp"><i></i><span></span></div></section>
       <button class="hint" hidden></button><button class="hit" aria-label="${tr('Attack')}"></button><div class="stick" hidden><i></i></div>
       <div class="toasts" role="status"></div><div class="loots"></div><div class="banner" hidden></div><div class="red"></div><div class="tip" hidden></div><div class="panel" hidden></div>`;
@@ -76,12 +77,12 @@ export class UI {
     $('.me h2').textContent = s.name; $('.me .lv').textContent = String(s.level);
     const mug = $<HTMLImageElement>('.me img'), f = this.face('me'); if (mug.src !== f) mug.src = f;
     for (const b of document.querySelectorAll<HTMLElement>('[data-quick]')) { const n = this.game.count(b.dataset.quick!); $('u', b).textContent = String(n); b.classList.toggle('off', !n); }
-    for (const b of document.querySelectorAll<HTMLElement>('[data-skill]')) { const k = SKILLS[Number(b.dataset.skill)]; b.classList.toggle('off', s.level < k.level); $('em', b).textContent = s.level < k.level ? 'Lv ' + k.level : ''; }
+    for (const b of document.querySelectorAll<HTMLElement>('[data-skill]')) { const k = this.game.skills[Number(b.dataset.skill)]; if (b.dataset.id !== k.id) { b.dataset.id = k.id; b.style.setProperty('--c', k.color); b.ariaLabel = k.name; $('svg', b).innerHTML = k.icon; } b.classList.toggle('off', s.level < k.level); $('em', b).textContent = s.level < k.level ? 'Lv ' + k.level : ''; }
     const on = QUESTS.filter((q) => ['on', 'ready'].includes(this.game.status(q)));
     const next = QUESTS.find((q) => q.town === zone.id && this.game.status(q) === 'open'), on2 = this.game.onward;
     on.sort((a, b) => Number(b.town === zone.id) - Number(a.town === zone.id));
     $('.track').innerHTML = on.length || next || on2 ? `<h3>${tr('Quests')}</h3>` + on.map((q) => { const r = this.game.status(q) === 'ready'; return `<button data-follow="${q.id}" class="${r ? 'ready' : ''}"><b>${q.name}${q.town === zone.id ? '' : ` <small>${zoneOf(q.town).name}</small>`}</b>${r ? `<span>${tr('Return to {0}', this.who(q.to ?? q.from))}</span>` : q.goals.map((g, i) => `<span>${g.text}${g.n > 1 && g.kind !== 'quiz' ? ` <em>${s.quests[q.id].got[i]}/${g.n}</em>` : ''}</span>`).join('')}</button>`; }).join('')
-      + (on.length < 2 && next ? `<button data-visit="${next.from}" class="new"><b>! ${tr('New quest')}</b><span>${tr('Talk to {0}', this.who(next.from))}</span></button>` : '') + (on2 && !next ? `<button data-do="gate" class="new"><b>${tr('Next town: {0}', on2.name)}</b><span>${this.game.open(on2) ? tr('Take the portal west of the fountain') : tr('Reach level {0} to travel there', on2.level[0] - 1)}</span></button>` : '') : '';
+      + (on.length < 2 && next ? `<button data-visit="${next.from}" class="new"><b>! ${tr('New quest')}</b><span>${tr('Talk to {0}', this.who(next.from))}</span></button>` : '') + (on2 && !next ? `<button data-do="gate" class="new"><b>${tr('Next town: {0}', on2.name)}</b><span>${this.game.open(on2) ? tr('Take the portal in town') : tr('Reach level {0} to travel there', on2.level[0] - 1)}</span></button>` : '') : '';
     if (this.open === 'bag') this.bag(); if (this.open === 'shop') this.shop(); if (this.open === 'log') this.questLog();
   }
   private who(id: string) { return PEOPLE.find((n) => n.id === id)!.name; }
@@ -91,8 +92,9 @@ export class UI {
     const g = this.game, { s, me } = g, t = g.stats;
     const bar = (q: string, v: number, max: number, text = `${Math.ceil(v)} / ${max}`) => { const e = $(q); $('i', e).style.transform = `scaleX(${Math.min(1, Math.max(0, v / max))})`; const l = $('span', e); if (l.textContent !== text) l.textContent = text; };
     bar('.me .hp', s.hp, t.hp); bar('.me .mp', s.mp, t.mp); const need = xpFor(s.level); bar('.exp', s.xp, need, `EXP ${s.xp} / ${need}`);
-    for (const b of document.querySelectorAll<HTMLElement>('[data-skill]')) { const k = SKILLS[Number(b.dataset.skill)], c = g.cool[k.id] ?? 0; $('s', b).style.height = (c / k.cd) * 100 + '%'; if (s.level >= k.level) { const e = $('em', b), x = c > 0 ? String(Math.ceil(c)) : ''; if (e.textContent !== x) e.textContent = x; b.classList.toggle('dry', s.mp < k.mp); } }
-    for (const b of document.querySelectorAll<HTMLElement>('[data-quick] s')) b.style.height = ((g.cool.potion ?? 0) / 1.5) * 100 + '%';
+    for (const b of document.querySelectorAll<HTMLElement>('[data-skill]')) { const k = g.skills[Number(b.dataset.skill)], c = g.cool[k.id] ?? 0; $('s', b).style.height = (c / k.cd) * 100 + '%'; if (s.level >= k.level) { const e = $('em', b), x = c > 0 ? String(Math.ceil(c)) : ''; if (e.textContent !== x) e.textContent = x; b.classList.toggle('dry', s.mp < k.mp); } }
+    for (const b of document.querySelectorAll<HTMLElement>('[data-quick] s')) b.style.height = (b.parentElement!.dataset.quick === 'warp' ? g.homing / 3 : (g.cool.potion ?? 0) / 1.5) * 100 + '%';
+    const boons = ([['guard', '#6fc4ff', g.boon.guardFor], ['haste', '#ff9a5c', g.boon.haste], ['hide', '#aab2f0', g.boon.hide], ['swift', '#6fe0c8', g.boon.swift]] as [string, string, number][]).filter((b) => b[2] > 0), row = $('.boons'), h = boons.map(([k, c, t]) => `<span style="--c:${c}">${tr({ guard: 'Shield', haste: 'Haste', hide: 'Unseen', swift: 'Fast' }[k]!)} ${k === 'guard' ? g.boon.guard : Math.ceil(t)}</span>`).join('') + (g.homing ? `<span style="--c:#7df0ff">${tr('Going home')} ${Math.ceil(g.homing)}</span>` : ''); if (row.innerHTML !== h) row.innerHTML = h;
     const foe = $('.foe'), m = g.target; foe.hidden = !m;
     if (m) { const h = m instanceof MobUnit ? `${m.spec.boss ? '☠ ' : ''}Lv ${m.spec.level}  ${m.name}` : m.name; if (foe.dataset.n !== h) { foe.dataset.n = h; $('h2', foe).textContent = h; $<HTMLImageElement>('img', foe).src = this.face(m instanceof MobUnit ? m.key : 'bot:' + m.name); foe.classList.toggle('boss', m instanceof MobUnit && !!m.spec.boss); } bar('.foe .hp', m.hp, m.max); foe.classList.toggle('shield', m instanceof MobUnit && m.shield); }
     this.plate(project); this.minimap();
@@ -111,9 +113,9 @@ export class UI {
     };
     const hide = (key: object) => { const e = this.plates.get(key); if (e) e.hidden = true; };
     for (const m of g.mobs) { const near = Math.hypot(m.pos.x - eye.x, m.pos.z - eye.z), hot = m === g.target; if (m.dead || near > (hot ? 60 : 24)) { hide(m); continue; } show(m, m.pos.x, m.pos.y + m.tall + 0.25, m.pos.z, () => `<div class="tag mob"><span>Lv ${m.spec.level} ${m.name}</span><div class="bar hp"><i></i></div></div>`, (e) => { e.className = (hot ? 'hot ' : '') + (m.hp < m.max ? 'hurt' : ''); $('i', e).style.transform = `scaleX(${Math.max(0, m.hp / m.max)})`; }); }
-    for (const n of g.npcs) { if (Math.hypot(n.pos.x - eye.x, n.pos.z - eye.z) > 55) { hide(n); continue; } show(n, n.pos.x, n.pos.y + (n.who.look.suit ? 2.15 : 1.85), n.pos.z, () => `<div class="tag npc"><b></b><span>${n.name}</span><small>${n.who.job}</small></div>`, (e) => { const k = g.mark(n.who.id), b = $('b', e); if (b.textContent !== k) { b.textContent = k; b.className = k === '…' ? 'wait' : ''; } }); }
+    for (const n of g.npcs) { if (Math.hypot(n.pos.x - eye.x, n.pos.z - eye.z) > 55) { hide(n); continue; } show(n, n.pos.x, n.pos.y + 2.2, n.pos.z, () => `<div class="tag npc"><b></b><span>${n.name}</span><small>${n.who.job}</small></div>`, (e) => { const k = g.mark(n.who.id), b = $('b', e); if (b.textContent !== k) { b.textContent = k; b.className = k === '…' ? 'wait' : ''; } }); }
     for (const b of g.bots) { if (Math.hypot(b.pos.x - eye.x, b.pos.z - eye.z) > 34) { hide(b); continue; } show(b, b.pos.x, b.pos.y + 2.05, b.pos.z, () => `<div class="tag bot"><span><i>BOT</i> ${b.name}</span></div>`); }
-    if (g.started) show(g.me, eye.x, eye.y + (g.s.suit && g.s.suit.id !== 'suit_cloth' ? 2.15 : 1.85), eye.z, () => `<div class="tag you"><span>${esc(g.s.name)}</span></div>`);
+    if (g.started) show(g.me, eye.x, eye.y + 2.2, eye.z, () => `<div class="tag you"><span>${esc(g.s.name)}</span></div>`);
     if (g.started) show(this.vitals, eye.x, eye.y - 0.15, eye.z, () => '<div class="vitals"><div class="bar hp"><i></i></div><div class="bar mp"><i></i></div></div>', (e) => {
       const t = g.stats, fill = (q: string, k: number) => { $(q + ' i', e).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`; }; fill('.hp', g.s.hp / t.hp); fill('.mp', g.s.mp / t.mp); $('.hp', e).classList.toggle('weak', g.s.hp > 0 && g.s.hp < t.hp * 0.3);
     });
@@ -149,10 +151,10 @@ export class UI {
   private bag() {
     const { s, stats: t } = this.game;
     this.panel('bag', tr('Bag'), `<div class="two"><div class="doll"><img src="${this.face('full')}" alt=""><div class="worn">${this.cell(s.weapon, 'data-worn')}${this.cell(s.suit, 'data-worn')}</div>
-      <dl><dt>${tr('Attack')}</dt><dd>${t.atk}</dd><dt>${tr('Defence')}</dt><dd>${t.def}</dd><dt>${tr('Health')}</dt><dd>${t.hp}</dd><dt>${tr('Mana')}</dt><dd>${t.mp}</dd></dl></div><div>${this.bagGrid()}<p class="gold"><img src="${icon('coins')}" alt="">${tr('{0} gold', s.gold)}</p><small>${tr('Click to wear or use.')}</small></div></div>`);
+      <dl><dt>${tr('Attack')}</dt><dd>${t.atk}</dd><dt>${tr('Defence')}</dt><dd>${t.def}</dd><dt>${tr('Health')}</dt><dd>${t.hp}</dd><dt>${tr('Mana')}</dt><dd>${t.mp}</dd></dl><p class="trait"><b>${tr(HEROES.find((h) => h.id === s.job)!.name)}: ${JOBS[s.job].trait.name}</b> ${JOBS[s.job].trait.text}</p></div><div>${this.bagGrid()}<p class="gold"><img src="${icon('coins')}" alt="">${tr('{0} gold', s.gold)}</p><small>${tr('Click to wear or use.')}</small></div></div>`);
   }
   /** What this town sells, then the best of the towns before it. */
-  private get stock() { const i = ZONES.findIndex((z) => z.id === zone.id), own = LIFE[zone.id].stock, last = i > 0 ? LIFE[ZONES[i - 1].id].stock : []; return [...new Set(['potion_hp', 'potion_mp', 'elixir', ...own, ...last])]; }
+  private get stock() { const i = ZONES.findIndex((z) => z.id === zone.id), own = LIFE[zone.id].stock, last = i > 0 ? LIFE[ZONES[i - 1].id].stock : []; return [...new Set(['potion_hp', 'potion_mp', 'elixir', 'warp', ...own, ...last])]; }
   private worth(s: Stack) { return Math.max(1, Math.round(ITEMS[s.id].price * 0.4 * RARITY[s.r].k)); }
   private shop() {
     const { s } = this.game;
@@ -171,7 +173,7 @@ export class UI {
     const w = mapPicture.width, h = mapPicture.height; this.panel('map', tr('{0} and the North', zone.name), `<canvas width="${w * 2}" height="${h * 2}"></canvas><div class="row"><small>${tr('Click the map to walk there.')}</small><button class="go dull" data-do="travel">${tr('All towns')}</button></div>`);
     const e = $<HTMLCanvasElement>('.map canvas'), draw = () => {
       if (this.open !== 'map') return; const c = e.getContext('2d')!; c.drawImage(mapPicture, 0, 0, e.width, e.height);
-      c.textAlign = 'center'; c.font = '700 30px Kanit'; c.lineWidth = 7; c.strokeStyle = '#20130ccc'; c.fillStyle = '#fff4e3'; for (const [t, x, z] of [[zone.name, 0, 40], [tr('Portal'), -27, 57], [zone.places.meadow, 0, 9], [zone.places.west, -40, -64], [zone.places.east, 40, -67], [zone.places.ruin, ARENA.x * 0.8, -122]] as [string, number, number][]) { const [u, v] = toMap(x, z); c.strokeText(t, u * e.width, v * e.height); c.fillText(t, u * e.width, v * e.height); }
+      c.textAlign = 'center'; c.font = '700 30px Kanit'; c.lineWidth = 7; c.strokeStyle = '#20130ccc'; c.fillStyle = '#fff4e3'; for (const [t, x, z] of [[zone.name, 0, 16], [tr('Portal'), PORTAL.x, PORTAL.z + 6], [zone.places.meadow, 0, 9], [zone.places.west, -40, -64], [zone.places.east, 40, -67], [zone.places.ruin, ARENA.x * 0.8, -122]] as [string, number, number][]) { const [u, v] = toMap(x, z); c.strokeText(t, u * e.width, v * e.height); c.fillText(t, u * e.width, v * e.height); }
       this.dots(c, (x, z) => { const [u, v] = toMap(x, z); return [u * e.width, v * e.height]; }, 2.1); setTimeout(draw, 200);
     };
     draw();
@@ -194,7 +196,7 @@ export class UI {
   }
   private help() {
     const key = (...k: string[]) => k.map((x) => `<kbd>${x}</kbd>`).join('');
-    this.panel('help', tr('How to play'), `<dl>${([['Move', '{0} or click the ground', key('W', 'A', 'S', 'D')], ['Look around', 'Drag with the right button or press {0}, wheel to zoom', key('Q', 'E')], ['Fight', 'Click a monster, or {0}. {1} next target', key('Space'), key('Tab')], ['Skills', '{0} to {1}', key('1'), key('4')], ['Potions', '{0}', key('5', '6')], ['Talk', '{0} or click a person', key('F')], ['Panels', '{0} bag {1} quests {2} map {3} save', key('B'), key('J'), key('M'), key('K')], ['Quests', 'Click one on the right to walk there'], ['Travel', 'Use the portal west of the fountain to reach the other nine towns']] as string[][]).map(([a, b, ...k]) => `<dt>${tr(a)}</dt><dd>${b === '{0}' ? k[0] : tr(b, ...k)}</dd>`).join('')}</dl>
+    this.panel('help', tr('How to play'), `<dl>${([['Move', '{0} or click the ground', key('W', 'A', 'S', 'D')], ['Look around', 'Drag with the right button or press {0}, wheel to zoom', key('Q', 'E')], ['Fight', 'Click a monster, or {0}. {1} next target', key('Space'), key('Tab')], ['Skills', '{0} to {1}', key('1'), key('4')], ['Potions', '{0}', key('5', '6')], ['Home Link', '{0} takes you back to town. Shops sell it and monsters drop it', key('7')], ['Talk', '{0} or click a person', key('F')], ['Panels', '{0} bag {1} quests {2} map {3} save', key('B'), key('J'), key('M'), key('K')], ['Quests', 'Click one on the right to walk there'], ['Travel', 'Use the portal in town to reach the other nine towns']] as string[][]).map(([a, b, ...k]) => `<dt>${tr(a)}</dt><dd>${b === '{0}' ? k[0] : tr(b, ...k)}</dd>`).join('')}</dl>
       <p>${tr('This is a single-player game. Characters marked BOT are computer-controlled.')}</p><div class="row"><button class="go" data-do="mute">${this.quiet.sound ? tr('Turn sound on') : tr('Turn sound off')}</button><button class="go dull" data-do="lang" lang="${other.id}">${other.name}</button><button class="go dull" data-do="leave">${tr('Back to the start')}</button></div>`);
   }
   /** Save now, over an earlier save, or to a file. */
@@ -290,11 +292,11 @@ export class UI {
   }
   private hover(e: PointerEvent) {
     const tip = $('.tip'), el = (e.target as HTMLElement).closest<HTMLElement>('[data-tip], [data-skill]'); if (!el || e.pointerType === 'touch') { tip.hidden = true; return; }
-    if (el.dataset.skill) { const k = SKILLS[Number(el.dataset.skill)]; tip.innerHTML = `<b style="color:${k.color}">${k.name}</b><p>${k.text}</p><small>${tr('{0} MP, {1} s', k.mp, k.cd)}${this.game.s.level < k.level ? tr(', unlocks at level {0}', k.level) : ''}</small>`; }
+    if (el.dataset.skill) { const k = this.game.skills[Number(el.dataset.skill)]; tip.innerHTML = `<b style="color:${k.color}">${k.name}</b><p>${k.text}</p><small>${tr('{0} MP, {1} s', k.mp, k.cd)}${this.game.s.level < k.level ? tr(', unlocks at level {0}', k.level) : ''}</small>`; }
     else {
       const [id, r] = el.dataset.tip!.split(','), it = ITEMS[id], ra = RARITY[Number(r)], k = ra.k, line = (n: string, v?: number) => v ? `<li>${n} +${Math.round(v * k)}</li>` : '', mine = this.game.s[it.slot ?? 'weapon'];
       const main = (s: Stack | null) => s ? Math.round((ITEMS[s.id].atk ?? ITEMS[s.id].def ?? 0) * RARITY[s.r].k) : 0, diff = it.slot && !('worn' in el.dataset) ? main({ id, n: 1, r: Number(r) as 0 }) - main(mine) : 0;
-      tip.innerHTML = `<b style="color:${ra.color}">${it.name}</b><i>${it.slot ? tr(it.slot === 'suit' ? '{0} outfit' : (it.range ?? 0) > 5 ? '{0} ranged weapon' : '{0} melee weapon', tr(ra.name)) : it.heal || it.mana ? tr('Potion') : tr('Material')}</i><ul>${line(tr('Attack'), it.atk)}${line(tr('Defence'), it.def)}${line(tr('Health'), it.hp)}${line(tr('Mana'), it.mp)}</ul><p>${it.text}</p>${diff ? `<p class="${diff > 0 ? 'up' : 'down'}">${tr(it.slot === 'weapon' ? '{0} attack against what you wear' : '{0} defence against what you wear', (diff > 0 ? '+' : '') + diff)}</p>` : ''}<small>${it.level && it.level > this.game.s.level ? `<em>${tr('Needs level {0}', it.level)}.</em> ` : ''}${tr('Sells for {0} gold', this.worth({ id, n: 1, r: Number(r) as 0 }))}</small>`;
+      tip.innerHTML = `<b style="color:${ra.color}">${it.name}</b><i>${it.slot ? tr(it.slot === 'suit' ? '{0} outfit' : (it.range ?? 0) > 5 ? '{0} ranged weapon' : '{0} melee weapon', tr(ra.name)) : it.heal || it.mana ? tr('Potion') : it.home ? tr('Travel item') : tr('Material')}</i><ul>${line(tr('Attack'), it.atk)}${line(tr('Defence'), it.def)}${line(tr('Health'), it.hp)}${line(tr('Mana'), it.mp)}</ul><p>${it.text}</p>${diff ? `<p class="${diff > 0 ? 'up' : 'down'}">${tr(it.slot === 'weapon' ? '{0} attack against what you wear' : '{0} defence against what you wear', (diff > 0 ? '+' : '') + diff)}</p>` : ''}<small>${it.level && it.level > this.game.s.level ? `<em>${tr('Needs level {0}', it.level)}.</em> ` : ''}${tr('Sells for {0} gold', this.worth({ id, n: 1, r: Number(r) as 0 }))}</small>`;
     }
     tip.hidden = false; const w = tip.offsetWidth, h = tip.offsetHeight; tip.style.left = Math.min(innerWidth - w - 8, e.clientX + 16) + 'px'; tip.style.top = Math.max(8, Math.min(innerHeight - h - 8, e.clientY - h - 10)) + 'px';
   }
