@@ -21,6 +21,7 @@ export function texture(url: string): Promise<THREE.Texture> {
       tex.anisotropy = 4;
       return tex;
     });
+    t.catch(() => cache.delete(url)); // let a later visit try again
     cache.set(url, t);
   }
   return t;

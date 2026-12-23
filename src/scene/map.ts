@@ -31,6 +31,15 @@ function softDot() {
   return new THREE.CanvasTexture(c);
 }
 
+/** Starts fetching every picture a map needs, so it is ready by the time the player goes there. */
+export function preload(name: 'world' | 'golang') {
+  const urls = ['ground.webp', 'water.png', ...ITEMS[name].map((i) => `${i.id}.webp`)].map((f) => `/assets/${name}/${f}`);
+  urls.push('/assets/world/balloon.webp', '/assets/ui/clouds.webp');
+  if (name === 'world') urls.push(...LANGS.map((l) => `/assets/ui/banner-${l.id}.webp`));
+  else urls.push('/assets/mon/bone.webp', ...QUESTS.map((q) => `/assets/mon/${q.sprite}.webp`));
+  urls.forEach((u) => texture(u).catch(() => {})); // load() reports failures
+}
+
 export class MapScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
@@ -63,6 +72,7 @@ export class MapScene {
   constructor(readonly name: 'world' | 'golang', private events: MapEvents) {}
 
   async load() {
+    preload(this.name);
     const dir = `/assets/${this.name}/`;
     const items = ITEMS[this.name];
     const [ground, water, balloonTex, blobs, ...texs] = await Promise.all([

@@ -7,7 +7,7 @@ import './style.css';
 import * as THREE from 'three';
 import { OPEN, type LangId } from './data/languages';
 import { HomeScene } from './scene/home';
-import { MapScene, type MapEvents } from './scene/map';
+import { MapScene, preload, type MapEvents } from './scene/map';
 import { clock } from './scene/sprite';
 import { toggleMute } from './sfx';
 import { commit, reviewDue, save } from './state';
@@ -75,6 +75,8 @@ async function go(to: 'home' | 'world' | LangId) {
   }
   curtain.classList.remove('shut');
   busy = false;
+  if (place === 'home') preload('world');
+  if (place === 'world') preload('golang');
 }
 
 // ---- input -----------------------------------------------------------------

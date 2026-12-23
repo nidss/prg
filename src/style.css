@@ -26,6 +26,9 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 #clouds.shut::before { transform: translateX(-22%); opacity: 1; }
 #clouds.shut::after { transform: translateX(22%); opacity: 1; }
 
+#clouds p { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 1; color: var(--wood); font: 400 24px Chango, Kanit, sans-serif; visibility: hidden; }
+#clouds.shut p { visibility: visible; transition: visibility 0s 1.2s; }
+
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 #ui button, #ui input, #ui a, #layer section, #layer form, .veil, .box, .bar, .menu, .construction { pointer-events: auto; }
 .tl, .tr, .bar, .keys { position: absolute; }
