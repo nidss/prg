@@ -1,21 +1,10 @@
-# Prior Enhancement Squad
+# Prior Squad Online
 
-A 2.5D browser game about coding quests. Walk across a large world map, enter one of ten language towns, and beat each monster by sending a GitHub repository link. There are 82 quests: ten in Golang and eight in each other town.
+A 3D action RPG in the browser, in Thai and English, with ten towns, each with its own land, monsters, boss, gear and questions about one side of AI. Towns open by level and are reached through the portal west of each fountain. It is single-player; the characters marked BOT are simulated. Progress is kept in the browser under `prior-squad-rpg-v1`, apart from the 2.5D game.
 
 Play: https://nidss.github.io/prg/
 
-## Controls
-
-| Input | Action |
-| --- | --- |
-| WASD / arrow keys | Walk |
-| Shift | Run |
-| Click the ground, a place or the small map | Walk there by the shortest way |
-| Drag | Look around |
-| Scroll | Zoom |
-| Enter | Enter a town or open a quest nearby (walking up to it does the same) |
-| Esc | Close |
-| M | Sound on or off |
+The game's Help panel (H) lists the controls. The page is `index.html`; `public/rpg.html` forwards the game's earlier address to it.
 
 ## Development
 
@@ -26,21 +15,7 @@ npm run dev
 
 `npm run build` writes the site to `dist/`. Every push to `main` deploys it to GitHub Pages.
 
-## Current limits
-
-- There is no server. Sign-in is local, the password is not checked, sent or saved, and progress stays in the browser.
-- The supervisor review is simulated. It checks that the link points at a repository and does not read the code.
-- Leaderboard opponents are sample names.
-
-## Maps
-
-`tools/build_maps.py` lays out all eleven maps: coast, rivers, roads, bridges and scenery. Edit it and run `python tools/build_maps.py`, or `python tools/build_maps.py preview-folder java` for one map with a preview picture (needs numpy, opencv-python and pillow). It writes `src/data/maps/*.json` and `public/assets/*/land.webp`. Ground colours are in `src/data/palettes.json`, quests in `src/data/quests/`. `tools/draw_extra.py` draws the volcano, crystals and bare trees.
-
-`tools/slice_map.py` and `tools/slice_ui.py` cut the sprites out of the original design renders in `tools/src/`, which are not part of this repository.
-
-## 3D version (prototype)
-
-`rpg.html` is a 3D action RPG with ten towns, each with its own land, monsters, boss, gear and questions about one side of AI. Towns open by level and are reached through the portal west of each fountain. It is single-player; the characters marked BOT are simulated. Progress is kept in the browser under `prior-squad-rpg-v1`, apart from the 2.5D game.
+## Code
 
 - `src/rpg/data.ts`: items, monsters, people, quests and the AI questions
 - `src/rpg/towns.ts`: people, monsters, gear, stories and questions of the nine towns after Goldport; `data.ts` turns them into items, monsters and quests
@@ -69,3 +44,34 @@ $B -b --factory-startup -P tools/blender/cards.py -- /tmp/cards
 ```
 
 They write `public/models/*.glb` for the game and `tools/blender/files/*.blend` to open in Blender. Add `-- <folder>` (after the monster's name for monsters) to render previews there; `gear.py` and `gear2.py` render the icons and `cards.py` the town pictures used in `public/assets/rpg`.
+
+## Prior Enhancement Squad, the 2.5D game
+
+The earlier game, `classic.html`: https://nidss.github.io/prg/classic.html
+
+A 2.5D browser game about coding quests. Walk across a large world map, enter one of ten language towns, and beat each monster by sending a GitHub repository link. There are 82 quests: ten in Golang and eight in each other town.
+
+### Controls
+
+| Input | Action |
+| --- | --- |
+| WASD / arrow keys | Walk |
+| Shift | Run |
+| Click the ground, a place or the small map | Walk there by the shortest way |
+| Drag | Look around |
+| Scroll | Zoom |
+| Enter | Enter a town or open a quest nearby (walking up to it does the same) |
+| Esc | Close |
+| M | Sound on or off |
+
+### Limits
+
+- There is no server. Sign-in is local, the password is not checked, sent or saved, and progress stays in the browser.
+- The supervisor review is simulated. It checks that the link points at a repository and does not read the code.
+- Leaderboard opponents are sample names.
+
+### Maps
+
+`tools/build_maps.py` lays out all eleven maps: coast, rivers, roads, bridges and scenery. Edit it and run `python tools/build_maps.py`, or `python tools/build_maps.py preview-folder java` for one map with a preview picture (needs numpy, opencv-python and pillow). It writes `src/data/maps/*.json` and `public/assets/*/land.webp`. Ground colours are in `src/data/palettes.json`, quests in `src/data/quests/`. `tools/draw_extra.py` draws the volcano, crystals and bare trees.
+
+`tools/slice_map.py` and `tools/slice_ui.py` cut the sprites out of the original design renders in `tools/src/`, which are not part of this repository.
