@@ -1,0 +1,510 @@
+{
+"world/cloud1": [
+174,
+76
+],
+"world/cloud2": [
+175,
+74
+],
+"world/cloud3": [
+174,
+75
+],
+"world/cloud4": [
+175,
+75
+],
+"world/cloud5": [
+92,
+63
+],
+"world/cloud6": [
+84,
+57
+],
+"world/peakC": [
+291,
+206
+],
+"world/peakD": [
+290,
+245
+],
+"world/peakE": [
+291,
+212
+],
+"world/peakA": [
+173,
+166
+],
+"world/peakB": [
+287,
+207
+],
+"world/peakF": [
+331,
+151
+],
+"world/peakG": [
+203,
+118
+],
+"world/peakH": [
+223,
+154
+],
+"world/hamletNW": [
+150,
+111
+],
+"world/obelisk": [
+217,
+173
+],
+"world/tree1": [
+90,
+85
+],
+"world/tree2": [
+53,
+71
+],
+"world/tree3": [
+100,
+95
+],
+"world/tree4": [
+124,
+82
+],
+"world/tree5": [
+90,
+85
+],
+"world/rocks1": [
+166,
+65
+],
+"world/grove1": [
+71,
+73
+],
+"world/grove2": [
+69,
+69
+],
+"world/cavehill": [
+348,
+111
+],
+"world/forestE": [
+297,
+172
+],
+"world/lighthouse": [
+128,
+202
+],
+"world/boat": [
+102,
+152
+],
+"world/seatower": [
+132,
+201
+],
+"world/hamlet2": [
+118,
+123
+],
+"world/forestM": [
+157,
+87
+],
+"world/grove3": [
+69,
+61
+],
+"world/hamlet3": [
+117,
+67
+],
+"world/forestS": [
+165,
+123
+],
+"world/castle": [
+239,
+252
+],
+"world/hamlet4": [
+126,
+67
+],
+"world/hamlet5": [
+122,
+127
+],
+"world/rocks2": [
+197,
+77
+],
+"world/grove4": [
+69,
+69
+],
+"world/grove5": [
+69,
+69
+],
+"world/perlhill": [
+367,
+108
+],
+"world/darkwood": [
+169,
+116
+],
+"world/cave": [
+150,
+113
+],
+"world/alp3": [
+74,
+96
+],
+"world/alp2": [
+97,
+94
+],
+"world/alp1": [
+154,
+132
+],
+"world/skycastle": [
+212,
+360
+],
+"world/palm3": [
+54,
+53
+],
+"world/palm2": [
+63,
+93
+],
+"world/palm1": [
+76,
+146
+],
+"world/palm4": [
+63,
+87
+],
+"world/palm5": [
+76,
+136
+],
+"world/palm7": [
+57,
+75
+],
+"world/palm6": [
+77,
+159
+],
+"world/oasis": [
+289,
+192
+],
+"world/grove6": [
+71,
+73
+],
+"world/balloon": [
+85,
+118
+],
+"world/dome": [
+182,
+176
+],
+"world/pines": [
+178,
+73
+],
+"world/forestS2": [
+136,
+80
+],
+"world/hamlet6": [
+143,
+76
+],
+"world/palm8": [
+68,
+106
+],
+"world/palm9": [
+78,
+175
+],
+"world/birds1": [
+51,
+57
+],
+"world/birds2": [
+51,
+57
+],
+"world/birds3": [
+51,
+57
+],
+"world/birds4": [
+57,
+59
+],
+"world/birds5": [
+51,
+58
+],
+"world/birds6": [
+52,
+57
+],
+"golang/cloud1": [
+86,
+48
+],
+"golang/cloud2": [
+176,
+60
+],
+"golang/cloud3": [
+99,
+56
+],
+"golang/cloud4": [
+203,
+68
+],
+"golang/cloud5": [
+98,
+55
+],
+"golang/capital": [
+244,
+237
+],
+"golang/pinesA": [
+398,
+301
+],
+"golang/pinesNW": [
+252,
+188
+],
+"golang/pinesN": [
+224,
+140
+],
+"golang/alpW": [
+466,
+382
+],
+"golang/ridgeN": [
+360,
+210
+],
+"golang/villageN": [
+115,
+100
+],
+"golang/tree1": [
+76,
+92
+],
+"golang/tree2": [
+97,
+86
+],
+"golang/tree3": [
+70,
+78
+],
+"golang/tree4": [
+79,
+81
+],
+"golang/tree5": [
+91,
+86
+],
+"golang/tree6": [
+69,
+79
+],
+"golang/tree7": [
+70,
+77
+],
+"golang/tree8": [
+75,
+84
+],
+"golang/tree9": [
+75,
+96
+],
+"golang/tree10": [
+96,
+87
+],
+"golang/tree11": [
+78,
+67
+],
+"golang/tree12": [
+70,
+78
+],
+"golang/tree13": [
+70,
+78
+],
+"golang/tree14": [
+99,
+88
+],
+"golang/tree15": [
+103,
+88
+],
+"golang/bush1": [
+62,
+43
+],
+"golang/bush2": [
+63,
+43
+],
+"golang/bush3": [
+76,
+45
+],
+"golang/bush4": [
+55,
+40
+],
+"golang/bush5": [
+69,
+40
+],
+"golang/village2": [
+103,
+86
+],
+"golang/village3": [
+102,
+85
+],
+"golang/city": [
+254,
+239
+],
+"golang/woodW": [
+232,
+186
+],
+"golang/woodSW": [
+222,
+136
+],
+"golang/peak": [
+303,
+297
+],
+"golang/woodS": [
+219,
+134
+],
+"golang/woodE": [
+220,
+134
+],
+"golang/swamp": [
+343,
+159
+],
+"golang/forest7": [
+296,
+137
+],
+"golang/forest8": [
+223,
+150
+],
+"golang/forest6": [
+234,
+197
+],
+"golang/forest5": [
+314,
+177
+],
+"golang/forest9": [
+177,
+167
+],
+"golang/forest4": [
+559,
+254
+],
+"golang/forest3": [
+468,
+195
+],
+"golang/forest2": [
+174,
+115
+],
+"golang/forest1": [
+131,
+92
+],
+"golang/pinesE": [
+460,
+265
+],
+"golang/pinesNE": [
+282,
+153
+],
+"golang/pinesN2": [
+242,
+212
+],
+"golang/alpE2": [
+440,
+397
+],
+"golang/alpE1": [
+356,
+291
+],
+"golang/label-capital": [
+113,
+36
+],
+"golang/label-village": [
+100,
+32
+],
+"golang/label-city": [
+92,
+53
+]
+}

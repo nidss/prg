@@ -30,7 +30,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 #clouds.shut p { visibility: visible; transition: visibility 0s 1.2s; }
 
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-#ui button, #ui input, #ui a, #layer section, #layer form, .veil, .box, .bar, .menu, .construction { pointer-events: auto; }
+#ui button, #ui input, .mini, #ui a, #layer section, #layer form, .veil, .box, .bar, .menu, .construction { pointer-events: auto; }
 .tl, .tr, .bar, .keys { position: absolute; }
 .tl { left: 0; top: 0; transform: scale(var(--s)); transform-origin: 0 0; }
 .tr { right: calc(103px * var(--s)); top: calc(8px * var(--s)); display: flex; gap: 8px; transform: scale(var(--s)); transform-origin: 100% 0; }
@@ -59,6 +59,9 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .ib:active:not(:disabled) { transform: scale(.95); }
 .ib:disabled { opacity: .4; }
 
+.mini { position: absolute; left: calc(20px * var(--s)); bottom: calc(18px * var(--s)); width: max(130px, calc(280px * var(--s))); border: 3px solid var(--edge); outline: 2px solid #9a6233; border-radius: 6px; box-shadow: 0 6px 16px #0006; }
+.fight .mini { opacity: 0; }
+.fight ~ #tip { display: none; }
 .keys { left: 50%; bottom: calc(14px * var(--s)); transform: translateX(-50%); padding: 4px 16px; border-radius: 20px; background: #2a180fcc; color: #ffeccb; font-size: max(12px, calc(17px * var(--s))); white-space: nowrap; }
 .keys { transition: opacity .2s; }
 .fight .keys { opacity: 0; }
@@ -191,5 +194,5 @@ button.item:disabled { opacity: .5; }
 .construction img { width: 520px; max-width: 80vw; }
 .construction .plate { margin-top: 20px; font-size: 24px; }
 
-@media (max-width: 760px) { .keys { display: none; } }
+@media (max-width: 760px) { .keys { display: none; } #tip { left: 42%; bottom: 112px; white-space: nowrap; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; } }

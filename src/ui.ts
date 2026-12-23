@@ -16,6 +16,7 @@ interface Hooks {
   focusQuest(id: number | null): void;
   refreshQuest(id: number): void;
   visit(id: number): void;
+  enter(): void;
 }
 
 const STATUS = { new: ['?', 'NEW'], pending: ['⧗', 'Pending'], reject: ['!', 'Reject'], approve: ['✓', 'Approve'] } as const;
@@ -31,7 +32,7 @@ export class UI {
   private toastTimer = 0;
 
   constructor(private hooks: Hooks) {
-    this.root.innerHTML = '<div id="base"></div><div id="tip" hidden></div><div id="layer"></div><div id="pop"></div><div id="toast" role="status"></div>';
+    this.root.innerHTML = '<div id="base"></div><button id="tip" data-act="enter" hidden></button><div id="layer"></div><div id="pop"></div><div id="toast" role="status"></div>';
     this.root.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
       if (!b) return;
@@ -71,7 +72,8 @@ export class UI {
       <aside class="bar" style="background-image:url(${img('sidebar')})">
         ${btn('world', 'btn-home', 'World map')}${btn('side:info', 'btn-user', 'Info')}${btn('side:rank', 'btn-rank', 'Leaderboard')}${btn('side:quest', 'btn-quest', 'Quest')}
         <img class="brand" src="${img('logo')}" alt="">${btn('logout', 'btn-logout', 'Log out', 'logout')}</aside>
-      ${construction ? '' : `<p class="keys">${world ? 'Click a town to fly there' : 'Click a monster to take its quest'}. <b>WASD</b> fly, <b>drag</b> look around, <b>scroll</b> zoom, <b>M</b> sound</p>`}`);
+      ${construction ? '' : `<canvas class="mini" width="240" height="${world ? 150 : 160}" title="Click to walk there"></canvas>
+      <p class="keys">${world ? 'Walk to a town to enter it' : 'Walk up to a monster to take its quest'}. <b>WASD</b> or <b>click</b> walk, <b>Shift</b> run, <b>drag</b> look around, <b>scroll</b> zoom, <b>M</b> sound</p>`}`);
     this.counters();
   }
 
@@ -85,7 +87,7 @@ export class UI {
   prompt(t: { type: string; id: string | number } | null) {
     const el = this.$('#tip')!;
     el.hidden = !t;
-    if (t) el.innerHTML = t.type === 'town' ? `<kbd>Enter</kbd> Enter ${nameOf(String(t.id))}` : `<kbd>Enter</kbd> Quest ${t.id}: ${QUESTS[Number(t.id) - 1].name}`;
+    if (t) el.innerHTML = t.type === 'exit' ? '<kbd>Enter</kbd> Back to the world map' : t.type === 'town' ? `<kbd>Enter</kbd> Enter ${nameOf(String(t.id))}` : `<kbd>Enter</kbd> Quest ${t.id}: ${QUESTS[Number(t.id) - 1].name}`;
   }
 
   tilt(x: number, y: number) {
@@ -140,6 +142,7 @@ export class UI {
       case 'leave': return this.hooks.signOut();
       case 'side': if (this.side === arg) return this.closeAll(); this.page = 0; return this.openSide(arg!);
       case 'page': this.page += Number(arg); return this.openSide(this.side!);
+      case 'enter': return this.hooks.enter();
       case 'visit': this.closeAll(); return this.hooks.visit(Number(arg));
       case 'hint': return progress(this.quest!).hints >= 2 ? undefined : this.ask('Get 1 Hint when redeem 1 Coin', 'buy');
       case 'buy': {
@@ -195,7 +198,7 @@ export class UI {
       if (!v('answer')) return fail('GitHub link is required', 'answer');
       if (!parseGithub(v('answer'))) return fail('Enter a link such as github.com/owner/repo', 'answer');
       submit(id, v('answer'));
-      sfx('whoosh');
+      sfx('click');
       this.hooks.refreshQuest(id);
       this.openQuest(id);
     }

@@ -1,7 +1,8 @@
 """Slice a flat 1920x1080 map illustration into a clean ground plus standing sprites.
 
 usage: python tools/slice_map.py world|golang
-Reads tools/src/<map>.png, writes public/assets/<map>/*.webp and src/data/<map>.json.
+Reads tools/src/<map>.png, writes public/assets/<map>/*.webp and adds the sprite sizes to
+tools/sprites.json. tools/build_maps.py places the sprites on the playable maps.
 Needs: pip install opencv-python-headless numpy scipy pillow
 """
 import json, os, sys
@@ -114,16 +115,6 @@ GOLANG = [
     ('alpE1', R(1140, 20, 1500, 290), dict(cls='snow')),
 ]
 # leftovers to wipe from the ground, and river stretches hidden behind sprites
-EXTRA = {'world': [], 'golang': [(1500, 30, 1720, 150), (770, 40, 830, 110), (280, 5, 370, 70), (505, 35, 680, 100), (1390, 285, 1440, 305), (15, 660, 30, 685), (244, 990, 268, 1008), (360, 760, 380, 790)]}
-LABELS = {'golang': [(215, 478, 360, 522), (550, 486, 660, 522), (870, 280, 978, 316), (1792, 724, 1900, 762), (235, 990, 425, 1056), (960, 940, 1078, 984)]}
-RIVERS = {'golang': [
-    (12, [(280, 533), (340, 531), (460, 529)]), (12, [(562, 370), (520, 371), (492, 386), (500, 412), (530, 430), (600, 446), (660, 465)]),
-    (11, [(760, 730), (800, 729), (842, 723)]), (15, [(100, 911), (150, 922), (215, 918), (290, 902)]), (17, [(560, 886), (600, 896), (635, 912)]),
-    (12, [(455, 996), (490, 1001), (525, 1000)]), (12, [(478, 638), (440, 652)]), (12, [(540, 662), (570, 652), (605, 648)]),
-    (11, [(875, 720), (930, 698), (1000, 686), (1060, 687), (1098, 698), (1098, 716), (1140, 738), (1220, 743)]),
-    (11, [(1420, 762), (1370, 782), (1345, 800), (1360, 818), (1435, 824), (1520, 812), (1590, 803)]), (9, [(1640, 806), (1650, 835), (1670, 868)]),
-    (13, [(972, 80), (942, 92), (945, 112), (985, 132)]),
-]}
 SPEC = {'world': WORLD, 'golang': GOLANG}
 
 
@@ -225,38 +216,10 @@ def main(name):
         Image.fromarray(rgba).save(f'{dest}/{n}.webp', quality=88, method=4, exact=True)
         kind = o.get('kind') or ('cloud' if n.startswith('cloud') else 'prop')
         items.append(dict(id=n, x=int(X0), y=int(Y0), w=int(w), h=int(h), base=int(o.get('base', by)), lift=o.get('lift', 0), kind=kind))
-    river = np.sqrt(((im.astype(int) - [183, 177, 141]) ** 2).sum(2)) < 26
-    keep = nd.binary_dilation(im.min(2) > 225, iterations=3) | nd.binary_dilation(river, iterations=4)
-    crumbs = (d > 17) & ~taken & ~keep
-    for x0, y0, x1, y1 in LABELS.get(name, []):  # place names stay painted on the ground
-        crumbs[y0:y1, x0:x1] = False
-    cl, k = nd.label(crumbs, np.ones((3, 3)))
-    cs = nd.sum(crumbs, cl, range(1, k + 1))
-    crumbs = np.isin(cl, 1 + np.flatnonzero(cs < (420 if name == 'world' else 26)))
-    for x0, y0, x1, y1 in EXTRA[name]:
-        crumbs[y0:y1, x0:x1] |= (d > 6)[y0:y1, x0:x1]
-    hole = nd.binary_dilation(taken | crumbs, iterations=3)
-    # do not smear white path dashes, birds or map labels into the filled area
-    bad = hole | (nd.binary_dilation(d > 17, iterations=2) & nd.binary_dilation(hole, iterations=40))
-    g = im.copy()
-    if name == 'golang':  # rivers are redrawn below instead of being smeared
-        bad |= nd.binary_dilation(river, iterations=3)
-    f = cv2.medianBlur(fill_nearest(im, bad), 31)
-    f = cv2.GaussianBlur(f, (0, 0), 3)
-    g[hole] = f[hole]
-    for w, pts in RIVERS.get(name, []):
-        line = np.zeros(hole.shape, np.uint8)
-        cv2.polylines(line, [np.array(pts, np.int32)], False, 255, w, cv2.LINE_AA)
-        a = (cv2.GaussianBlur(line, (0, 0), 1) / 255. * nd.binary_dilation(hole, iterations=2))[..., None]
-        g = (g * (1 - a) + np.array([179, 174, 138]) * a).astype(np.uint8)
-    big = cv2.resize(g, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-    cv2.imwrite(f'{dest}/ground.webp', big, [cv2.IMWRITE_WEBP_QUALITY, 88])
-    water = {'world': '81bdd5 99c9e1 519fbd', 'golang': '8db1b7'}[name]
-    wd = np.min([np.sqrt(((g.astype(int) - [int(h[4:], 16), int(h[2:4], 16), int(h[:2], 16)]) ** 2).sum(2)) for h in water.split()], 0)
-    wm = cv2.GaussianBlur(cv2.morphologyEx((wd < 20).astype(np.uint8) * 255, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)), (0, 0), 1.2)
-    cv2.imwrite(f'{dest}/water.png', wm)
-    os.makedirs(f'{ROOT}/src/data', exist_ok=True)
-    json.dump(items, open(f'{ROOT}/src/data/{name}.json', 'w'), separators=(',', ':'))
+    sizes = f'{ROOT}/tools/sprites.json'
+    known = json.load(open(sizes)) if os.path.exists(sizes) else {}
+    known.update({f"{name}/{i['id']}": [i['w'], i['h']] for i in items})
+    json.dump(known, open(sizes, 'w'), indent=0)
     print(name, len(items), 'sprites')
 
 

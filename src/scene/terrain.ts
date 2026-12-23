@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import { DEPTH, clock } from './sprite';
-
-const W = 19.2, D = 10.8 * DEPTH;
+import { DEPTH, area, clock } from './sprite';
 
 const hash = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
 function noise(x: number, y: number) {
@@ -10,50 +8,87 @@ function noise(x: number, y: number) {
   return mix(mix(hash(xi, yi), hash(xi + 1, yi), u), mix(hash(xi, yi + 1), hash(xi + 1, yi + 1), u), v);
 }
 
-const MW = 192, MH = 108;
+/** land.webp stacks these fields from top to bottom. A field is "on" where it is above one half. */
+const LAYERS = ['water', 'light', 'dark', 'road', 'snow'] as const;
+export type Layer = (typeof LAYERS)[number];
+const COLORS = {
+  world: { base: '#e0d99b', light: '#f1edbe', dark: '#d2ca88', road: '#f8f1cf', rim: '#c9bd7c', snow: '#e4e6e9', water: '#7ebbd3', foam: '#c9e6ee' },
+  golang: { base: '#ecdebb', light: '#f3e9ce', dark: '#e1d1ab', road: '#fbf4e0', rim: '#d3bf93', snow: '#e2e4e8', water: '#8bb0b6', foam: '#bfd6d8' },
+};
 
-/** Low-resolution, blurred copy of the water mask: the land sinks to level zero near water. */
-function readMask(img: CanvasImageSource) {
-  const c = document.createElement('canvas');
-  c.width = MW; c.height = MH;
-  const g = c.getContext('2d', { willReadFrequently: true })!;
-  g.filter = 'blur(2px)';
-  g.drawImage(img, 0, 0, MW, MH);
-  const d = g.getImageData(0, 0, MW, MH).data;
-  return (u: number, v: number) => {
-    const x = Math.min(MW - 1, Math.max(0, Math.round(u * (MW - 1)))), y = Math.min(MH - 1, Math.max(0, Math.round(v * (MH - 1))));
-    return Math.min(1, (d[(y * MW + x) * 4] / 255) * 2);
-  };
+/** Small copies of the fields for the height of the land, walking and the overview map. */
+export class Land {
+  readonly w = Math.round(area.w / 10);
+  readonly h = Math.round(area.h / 10);
+  private data: Uint8ClampedArray;
+
+  constructor(img: CanvasImageSource) {
+    const c = document.createElement('canvas');
+    c.width = this.w; c.height = this.h * LAYERS.length;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    this.data = g.getImageData(0, 0, c.width, c.height).data;
+  }
+  /** Field value from 0 to 1 at a cell of 10 map pixels. */
+  get(l: Layer, x: number, y: number) {
+    const cx = Math.min(this.w - 1, Math.max(0, x | 0)), cy = Math.min(this.h - 1, Math.max(0, y | 0));
+    return this.data[((LAYERS.indexOf(l) * this.h + cy) * this.w + cx) * 4] / 255;
+  }
+  smooth(l: Layer, x: number, y: number) {
+    const fx = x - 0.5, fy = y - 0.5, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
+    return (this.get(l, i, j) * (1 - u) + this.get(l, i + 1, j) * u) * (1 - v) + (this.get(l, i, j + 1) * (1 - u) + this.get(l, i + 1, j + 1) * u) * v;
+  }
 }
 
 export class Terrain extends THREE.Group {
-  private wet: (u: number, v: number) => number;
+  private W = area.w / 100;
+  private D = (area.h / 100) * DEPTH;
 
-  constructor(ground: THREE.Texture, water: THREE.Texture) {
+  constructor(tex: THREE.Texture, private land: Land, name: 'world' | 'golang') {
     super();
-    water.colorSpace = THREE.NoColorSpace;
-    this.wet = readMask(water.image as CanvasImageSource);
+    const { W, D } = this;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
 
-    const geo = new THREE.PlaneGeometry(W, D, 160, 104).rotateX(-Math.PI / 2);
+    const geo = new THREE.PlaneGeometry(W, D, Math.round(W * 6), Math.round(D * 6)).rotateX(-Math.PI / 2);
     const p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, this.heightAt(p.getX(i), p.getZ(i)));
     geo.computeVertexNormals();
+    const colors = Object.fromEntries(Object.entries(COLORS[name]).map(([k, v]) => [k, { value: new THREE.Color(v) }]));
     const top = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      uniforms: { map: { value: ground }, wet: { value: water }, uTime: clock },
+      uniforms: { land: { value: tex }, uTime: clock, uSize: { value: new THREE.Vector2(area.w, area.h) }, ...colors },
       vertexShader: /* glsl */ `
         varying vec2 vUv; varying vec3 vN;
         void main() { vUv = uv; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
       fragmentShader: /* glsl */ `
-        uniform sampler2D map, wet; uniform float uTime;
+        uniform sampler2D land; uniform float uTime; uniform vec2 uSize;
+        uniform vec3 base, light, dark, road, rim, snow, water, foam;
         varying vec2 vUv; varying vec3 vN;
+        float field(float k, vec2 off) {
+          vec2 q = vec2(vUv.x, 1. - vUv.y) + off / uSize;
+          return texture2D(land, vec2(q.x, 1. - (k + clamp(q.y, .002, .998)) / 5.)).r;
+        }
+        float on(float f, float at) { float w = max(fwidth(f) * .8, .004); return smoothstep(at - w, at + w, f); }
         void main() {
-          float w = smoothstep(.35, .8, texture2D(wet, vUv).r);
-          vec2 q = vUv * vec2(190., 106.);
-          float a = sin(q.x * .9 + q.y * 1.7 + uTime * 1.5), b = sin(q.y * 2.6 - q.x * .5 - uTime * 1.1);
-          vec3 c = texture2D(map, vUv + w * vec2(a, b) * vec2(.0011, .0016)).rgb;
-          c += w * .16 * smoothstep(.72, 1., a * b);
-          float light = dot(normalize(vN), normalize(vec3(-.55, 1., .35)));
-          c *= mix(clamp(1. + (light - .84) * 1.35, .72, 1.16), 1., w);
+          vec2 q = vUv * uSize;
+          vec3 c = mix(base, dark, on(field(2., vec2(0.)), .5));
+          c = mix(c, light, on(field(1., vec2(0.)), .5));
+          c = mix(c, snow, on(field(4., vec2(0.)), .5));
+          float r = field(3., vec2(0.));
+          c = mix(c, rim, on(r, .28) * .45);
+          c = mix(c, road, on(r, .5));
+          float lap = sin(q.x * .045 + uTime * .9) * cos(q.y * .06 - uTime * .7);
+          float w = field(0., vec2(lap * 1.5));
+          c = mix(c, rim, on(w, .26) * .5);
+          float wet = on(w, .5);
+          vec3 sea = mix(foam, water, on(w, .68 + lap * .05));
+          float a = sin(q.x * .05 + q.y * .1 + uTime * 1.2) * sin(q.y * .15 - q.x * .028 - uTime * .9);
+          sea += .1 * smoothstep(.78, .95, a) * on(w, .9);
+          float sun = dot(normalize(vN), normalize(vec3(-.55, 1., .35)));
+          c *= clamp(1. + (sun - .84) * 1.2, .76, 1.12);
+          c = mix(c, sea, wet);
           gl_FragColor = vec4(c, 1.);
           #include <colorspace_fragment>
         }`,
@@ -75,9 +110,11 @@ export class Terrain extends THREE.Group {
   }
 
   heightAt(x: number, z: number): number {
-    const u = x / W + 0.5, v = z / D + 0.5;
-    const edge = Math.min(1, Math.max(0, Math.min(u, 1 - u) * 14)) * Math.min(1, Math.max(0, Math.min(v, 1 - v) * 9));
+    const u = x / this.W + 0.5, v = z / this.D + 0.5;
+    const edge = Math.min(1, Math.max(0, Math.min(u, 1 - u) * this.W * 0.75)) * Math.min(1, Math.max(0, Math.min(v, 1 - v) * this.D * 0.75));
+    const cx = u * this.land.w, cy = v * this.land.h;
+    const flat = (1 - Math.min(1, this.land.smooth('water', cx, cy) * 2.6)) * (1 - 0.45 * this.land.smooth('road', cx, cy));
     const n = noise(x * 0.42 + 11, z * 0.5 + 5) * 0.75 + noise(x * 1.1 + 3, z * 1.2 + 9) * 0.25;
-    return n * 0.85 * edge * (1 - this.wet(u, v));
+    return n * 0.85 * edge * flat;
   }
 }

@@ -7,6 +7,7 @@ import './style.css';
 import * as THREE from 'three';
 import { OPEN, type LangId } from './data/languages';
 import { HomeScene } from './scene/home';
+import { Overview } from './scene/overview';
 import { MapScene, preload, type MapEvents } from './scene/map';
 import { clock } from './scene/sprite';
 import { toggleMute } from './sfx';
@@ -20,12 +21,16 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 let home: HomeScene | null = null;
 let map: MapScene | null = null;
 let busy = false;
+/** The town whose gate she comes out of when she returns to the world map. */
+let town: LangId | null = null;
+let overview: Overview | null = null;
 let place: 'home' | 'world' | 'golang' | 'construction' = 'home';
 
 const events: MapEvents = {
   arrive(t) {
     if (busy || ui.modal) return;
-    if (t.type === 'town') void go(t.id);
+    if (t.type === 'exit') void go('world');
+    else if (t.type === 'town') void go(t.id);
     else ui.openQuest(t.id);
   },
   hover(t) { canvas.dataset.hover = t ? t.type : ''; },
@@ -39,6 +44,7 @@ const ui = new UI({
   focusQuest: (id) => map?.setFocus(id),
   refreshQuest: (id) => map?.refresh(id),
   visit: (id) => map?.goTo({ type: 'quest', id }),
+  enter: () => { if (!ui.modal && !busy) map?.enter(); },
 });
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -55,17 +61,20 @@ async function go(to: 'home' | 'world' | LangId) {
   try {
     if (to === 'home') {
       place = 'home';
+      town = null;
       map?.dispose(); map = null;
       home ??= await new HomeScene().load();
       ui.showHome();
     } else {
       const next = to === 'world' ? 'world' : OPEN.includes(to) ? 'golang' : null;
-      map?.dispose(); map = null;
+      if (to !== 'world') town = to;
+      map?.dispose(); map = null; overview = null;
       if (next) {
-        map = await new MapScene(next, events).load();
+        map = await new MapScene(next, events, next === 'world' ? town : null).load();
         place = next;
       } else place = 'construction';
       ui.showMap(to, place === 'construction');
+      if (map) overview = new Overview(document.querySelector('.mini')!, map);
     }
     canvas.dataset.hover = '';
     canvas.hidden = place === 'construction';
@@ -159,7 +168,7 @@ renderer.setAnimationLoop((now) => {
   last = now;
   clock.value += dt;
   const aspect = innerWidth / innerHeight;
-  if (map) { map.update(dt, aspect); renderer.render(map.scene, map.camera); }
+  if (map) { map.paused = ui.modal || busy; map.update(dt, aspect); overview?.draw(); renderer.render(map.scene, map.camera); }
   else if (place === 'home' && home) { home.update(dt, aspect); renderer.render(home.scene, home.camera); }
 });
 

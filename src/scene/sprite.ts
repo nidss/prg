@@ -4,9 +4,12 @@ import * as THREE from 'three';
 export const LEAN = 0.3;
 /** Ground depth is stretched a little to make up for the viewing angle. */
 export const DEPTH = 1.15;
-export const wx = (x: number) => (x - 960) / 100;
-export const wz = (y: number) => ((y - 540) / 100) * DEPTH;
-export const mapY = (z: number) => (z / DEPTH) * 100 + 540;
+/** Size of the open map in map pixels; 100 of them make one scene unit. */
+export const area = { w: 1920, h: 1080 };
+export const wx = (x: number) => (x - area.w / 2) / 100;
+export const wz = (y: number) => ((y - area.h / 2) / 100) * DEPTH;
+export const mapX = (x: number) => x * 100 + area.w / 2;
+export const mapY = (z: number) => (z / DEPTH) * 100 + area.h / 2;
 
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const clock = { value: 0 };

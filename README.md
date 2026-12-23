@@ -1,6 +1,6 @@
 # Prior Enhancement Squad
 
-A 2.5D browser game about coding quests. Fly a balloon over the world map, enter a town, and beat each monster by sending a GitHub repository link.
+A 2.5D browser game about coding quests. Walk across a large world map, enter a town, and beat each monster by sending a GitHub repository link.
 
 Play: https://nidss.github.io/prg/
 
@@ -8,10 +8,12 @@ Play: https://nidss.github.io/prg/
 
 | Input | Action |
 | --- | --- |
-| Click, or WASD / arrow keys | Fly |
+| WASD / arrow keys | Walk |
+| Shift | Run |
+| Click the ground, a place or the small map | Walk there by the shortest way |
 | Drag | Look around |
 | Scroll | Zoom |
-| Enter | Enter a town or open a quest |
+| Enter | Enter a town or open a quest nearby (walking up to it does the same) |
 | Esc | Close |
 | M | Sound on or off |
 
@@ -31,4 +33,8 @@ npm run dev
 - The supervisor review is simulated. It checks that the link points at a repository and does not read the code.
 - Leaderboard opponents are sample names.
 
-`tools/*.py` cut the map and UI art into sprites. They need the original design renders in `tools/src/`, which are not part of this repository.
+## Maps
+
+`tools/build_maps.py` lays out both maps: coast, rivers, roads, bridges and scenery. Edit it and run `python tools/build_maps.py` (needs numpy, opencv-python and pillow). It writes `src/data/*.json` and `public/assets/*/land.webp`.
+
+`tools/slice_map.py` and `tools/slice_ui.py` cut the sprites out of the original design renders in `tools/src/`, which are not part of this repository.

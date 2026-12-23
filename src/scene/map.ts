@@ -6,37 +6,34 @@ import { QUESTS, type Quest } from '../data/quests';
 import { progress } from '../state';
 import { sfx } from '../sfx';
 import { drawBadge, starTexture } from './badge';
-import { Shadow, Sprite, calm, clock, mapY, texture, wx, wz } from './sprite';
-import { Terrain } from './terrain';
+import { Hero } from './hero';
+import { Shadow, Sprite, area, calm, clock, mapX, mapY, texture, wx, wz } from './sprite';
+import { Land, Terrain } from './terrain';
+import { Walk, bridgeMesh, type Bridge, type Point } from './walk';
 
-interface Item { id: string; x: number; y: number; w: number; h: number; base: number; lift: number; kind: string }
-type Target = { type: 'town'; id: LangId } | { type: 'quest'; id: number };
+interface Item { tex: string; x: number; base: number; w: number; h: number; lift: number; kind: string; flip: number }
+interface MapData { size: number[]; items: Item[]; bridges: Bridge[]; spots: Record<string, number[]>; start: number[]; exit?: number[] }
+export type Target = { type: 'town'; id: LangId } | { type: 'quest'; id: number } | { type: 'exit'; id: 0 };
+/** x and z are where the player stands to enter the town or talk to the monster. */
 interface Spot { target: Target; x: number; z: number; meshes: Sprite[]; hover: number }
-interface Monster { q: Quest; body: Sprite; shadow: Shadow; badge: Sprite; spot: Spot; dead: boolean; y0: number; hurt: number }
+interface Monster { q: Quest; x: number; z: number; body: Sprite; shadow: Shadow; badge: Sprite; spot: Spot; dead: boolean; y0: number; hurt: number }
 
 export interface MapEvents { arrive(t: Target): void; hover(t: Target | null): void; near(t: Target | null): void }
 
-const ITEMS: Record<string, Item[]> = { world: world as Item[], golang: golang as Item[] };
-const PLANTS = /^(palm|tree|grove|bush)/;
-const WOODS = /^(forest|wood|pines|swamp|darkwood|obelisk)/;
+const DATA: Record<'world' | 'golang', MapData> = { world, golang };
+const PLANTS = /(palm|tree|grove|bush)/;
+const WOODS = /(forest|wood|pines|swamp|darkwood|obelisk)/;
+const WALK = 3.6, RUN = 6.2;
+/** Draw order: scenery goes by its foot on the map, these sit above all of it. */
+const ORDER = { ghost: 10000, badge: 11000, slash: 19000, spark: 20000 };
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function softDot() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 4, 32, 32, 32);
-  r.addColorStop(0, '#2a1a33'); r.addColorStop(1, '#2a1a3300');
-  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
-
 /** Starts fetching every picture a map needs, so it is ready by the time the player goes there. */
 export function preload(name: 'world' | 'golang') {
-  const urls = ['ground.webp', 'water.png', ...ITEMS[name].map((i) => `${i.id}.webp`)].map((f) => `/assets/${name}/${f}`);
-  urls.push('/assets/world/balloon.webp', '/assets/ui/clouds.webp');
-  if (name === 'world') urls.push(...LANGS.map((l) => `/assets/ui/banner-${l.id}.webp`));
-  else urls.push('/assets/mon/bone.webp', ...QUESTS.map((q) => `/assets/mon/${q.sprite}.webp`));
+  const urls = new Set([`/assets/${name}/land.webp`, '/assets/ui/clouds.webp', ...DATA[name].items.map((i) => `/assets/${i.tex}.webp`)]);
+  if (name === 'world') LANGS.forEach((l) => urls.add(`/assets/ui/banner-${l.id}.webp`));
+  else ['bone', ...QUESTS.map((q) => q.sprite)].forEach((m) => urls.add(`/assets/mon/${m}.webp`));
   urls.forEach((u) => texture(u).catch(() => {})); // load() reports failures
 }
 
@@ -44,13 +41,21 @@ export class MapScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
   active = true;
+  /** Set while a dialog or a fight has the player's attention. */
+  paused = false;
 
   private terrain!: Terrain;
-  private balloon!: Sprite;
-  private balloonShadow!: THREE.Mesh;
+  land!: Land;
+  private hero = new Hero();
+  private walk!: Walk;
+  private props: { x: number; z: number; r: number; parts: THREE.Object3D[] }[] = [];
+  /** Position of the player in the scene, x and z. */
   private pos = new THREE.Vector2();
   private vel = new THREE.Vector2();
-  private goal: { x: number; z: number; spot: Spot | null } | null = null;
+  private route: { legs: Point[]; spot: Spot | null; run: boolean } | null = null;
+  /** The place she is standing at; it opens again only after she has walked away. */
+  private last: Spot | null = null;
+  private marker!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private spots: Spot[] = [];
   private monsters: Monster[] = [];
   private movers: ((t: number) => void)[] = [];
@@ -69,35 +74,40 @@ export class MapScene {
   private close: Spot | null = null;
   private keys = new Set<string>();
 
-  constructor(readonly name: 'world' | 'golang', private events: MapEvents) {}
+  /** `from` is the town she has just left, so she comes back out of its gate. */
+  constructor(readonly name: 'world' | 'golang', private events: MapEvents, private from: LangId | null = null) {}
 
   async load() {
     preload(this.name);
-    const dir = `/assets/${this.name}/`;
-    const items = ITEMS[this.name];
-    const [ground, water, balloonTex, blobs, ...texs] = await Promise.all([
-      texture(dir + 'ground.webp'), texture(dir + 'water.png'), texture('/assets/world/balloon.webp'), texture('/assets/ui/clouds.webp'),
-      ...items.map((i) => texture(`${dir}${i.id}.webp`)),
+    const data = DATA[this.name];
+    [area.w, area.h] = data.size;
+    const [ground, blobs, ...texs] = await Promise.all([
+      texture(`/assets/${this.name}/land.webp`), texture('/assets/ui/clouds.webp'), ...data.items.map((i) => texture(`/assets/${i.tex}.webp`)),
     ]);
     this.scene.background = this.sky();
-    this.terrain = new Terrain(ground, water);
-    this.scene.add(this.terrain);
+    this.land = new Land(ground.image as HTMLImageElement);
+    this.terrain = new Terrain(ground, this.land, this.name);
+    this.scene.add(this.terrain, ...data.bridges.map(bridgeMesh));
     this.addCloudSea(blobs);
-    items.forEach((i, k) => i.kind !== 'balloon' && this.addItem(i, texs[k]));
+    data.items.forEach((i, k) => this.addItem(i, texs[k]));
 
-    this.balloon = new Sprite(balloonTex, 0.87 * 1.15, 1.18 * 1.15);
-    this.balloonShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.1, 0.85).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: softDot(), transparent: true, opacity: 0.4, depthTest: false }),
-    );
-    this.balloonShadow.renderOrder = 11;
-    this.scene.add(this.balloon, this.balloonShadow);
+    const blocks = data.items.map((i, k) => ({ img: texs[k].image as HTMLImageElement, id: i.tex, x: i.x, y: i.base - i.h, w: i.w, h: i.h, flip: !!i.flip }));
+    const [sx, sy] = data.start;
+    this.walk = new Walk(this.land, blocks, data.bridges, { x: sx, y: sy });
+    this.scene.add(this.hero);
+    this.marker = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.23, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthTest: false }));
+    this.marker.renderOrder = 61;
+    this.scene.add(this.marker);
 
     if (this.name === 'world') await this.addTowns();
-    else await this.addMonsters();
-    const [sx, sy] = this.name === 'world' ? [1120, 720] : [960, 900];
-    this.pos.set(wx(sx), wz(sy));
+    else { await this.addMonsters(); this.addExit(); }
+
+    const home = this.from && this.spots.find((s) => s.target.id === this.from);
+    const at = home ? { x: mapX(home.x), y: mapY(home.z) } : this.walk.nearest({ x: sx, y: sy });
+    this.last = home || null;
+    this.pos.set(wx(at.x), wz(at.y));
     this.look.copy(this.pos);
+    if (this.name === 'golang') this.hero.face(0, -1);
     return this;
   }
 
@@ -115,12 +125,13 @@ export class MapScene {
   }
 
   private addCloudSea(tex: THREE.Texture) {
-    for (let i = 0; i < 9; i++) {
+    const nx = Math.ceil(area.w / 1500) + 1, nz = Math.ceil(area.h / 1100) + 1;
+    for (let i = 0; i < nx * nz; i++) {
       const m = new THREE.Mesh(
         new THREE.PlaneGeometry(22, 12).rotateX(-Math.PI / 2 + 0.25),
         new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.9 }),
       );
-      const x = ((i % 3) - 1) * 17, z = (Math.floor(i / 3) - 1) * 12 - 1;
+      const x = ((i % nx) - (nx - 1) / 2) * 17, z = (Math.floor(i / nx) - (nz - 1) / 2) * 12 - 1;
       m.position.set(x, -3.6 - (i % 2) * 0.7, z);
       this.scene.add(m);
       if (!calm) this.movers.push((t) => { m.position.x = x + Math.sin(t * 0.05 + i) * 2.2; });
@@ -129,20 +140,20 @@ export class MapScene {
 
   private addItem(i: Item, tex: THREE.Texture) {
     const x = wx(i.x + i.w / 2), z = wz(i.base), w = i.w / 100, h = i.h / 100;
-    const y = this.terrain.heightAt(x, z);
-    const floating = i.lift > 0;
-    const up = floating ? i.lift / 100 : -Math.max(0, i.y + i.h - i.base) / 100;
-    const sway = PLANTS.test(i.id) ? 0.035 : WOODS.test(i.id) ? 0.006 : 0;
-    const s = new Sprite(tex, w, h, { sway, order: 100 + i.base + (i.kind === 'cloud' ? 140 : 0), foot: floating ? 0 : 0.16 });
+    const y = i.kind === 'boat' || i.kind === 'sea' ? 0 : this.terrain.heightAt(x, z);
+    if (i.kind === 'label') return this.addLabel(tex, x, y, z, w, h);
+    const cloud = i.kind === 'cloud', up = i.lift / 100;
+    const sway = PLANTS.test(i.tex) ? 0.035 : WOODS.test(i.tex) ? 0.006 : 0;
+    const s = new Sprite(tex, w, h, { sway, order: 100 + i.base + (cloud || i.kind === 'birds' ? 500 : 0), foot: up ? 0 : 0.16, flip: !!i.flip, opacity: cloud ? 0.92 : 1 });
     s.position.set(x, y + up, z);
-    this.scene.add(s);
-    const sh = new Shadow(tex, w, i.kind === 'cloud' ? h * 0.6 : h, i.kind === 'cloud' ? 0.12 : i.kind === 'birds' ? 0.1 : 0.27);
-    sh.position.set(x + (floating ? up * 0.35 : 0), y + 0.01, z - (floating ? up * 0.1 : 0));
-    this.scene.add(sh);
+    const sh = new Shadow(tex, w, cloud ? h * 0.6 : h, cloud ? 0.12 : i.kind === 'birds' ? 0.1 : 0.27, !!i.flip);
+    sh.position.set(x + up * 0.35, y + 0.01, z - up * 0.1);
+    this.scene.add(s, sh);
+    this.props.push({ x, z, r: Math.max(w, h) + 1.5, parts: [s, sh] });
     if (calm) return;
     const p = Math.random() * 6;
     if (i.kind === 'cloud') this.movers.push((t) => { sh.position.x = s.position.x = x + Math.sin(t * 0.12 + p) * 0.28; s.position.y = y + up + Math.sin(t * 0.5 + p) * 0.04; });
-    if (i.kind === 'float') this.movers.push((t) => { s.position.y = y + up + 0.09 + Math.sin(t * 0.9) * 0.09; });
+    if (i.kind === 'float' || i.kind === 'balloon') this.movers.push((t) => { s.position.y = y + up + 0.09 + Math.sin(t * 0.9) * 0.09; });
     if (i.kind === 'boat') this.movers.push((t) => { s.rotation.z = Math.sin(t * 1.1) * 0.045; sh.position.x = s.position.x = x + Math.sin(t * 0.17) * 0.22; });
     if (i.kind === 'birds') this.movers.push((t) => {
       const a = t * 0.22 + p;
@@ -152,15 +163,29 @@ export class MapScene {
     });
   }
 
+  /** Place names lie flat on the ground. */
+  private addLabel(tex: THREE.Texture, x: number, y: number, z: number, w: number, h: number) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h * 1.25).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false }));
+    m.position.set(x, y + 0.02, z);
+    m.renderOrder = 9;
+    this.scene.add(m);
+  }
+
+  /** Closest place to stand near a point that she can really get to. */
+  private stand(x: number, y: number) {
+    const p = this.walk.nearest({ x, y });
+    return { x: wx(p.x), z: wz(p.y) };
+  }
+
   private async addTowns() {
     await Promise.all(LANGS.map(async (l) => {
       const tex = await texture(`/assets/ui/banner-${l.id}.webp`);
       const img = tex.image as HTMLImageElement; // stored at twice the map size
-      const x = wx(l.x + l.w / 2), base = Math.min(1070, l.y + l.h + 6), z = wz(base);
-      const s = new Sprite(tex, img.width / 200, img.height / 200, { order: 3000 + base });
+      const [tx, ty] = DATA.world.spots[l.id], base = ty - 76, x = wx(tx), z = wz(base);
+      const s = new Sprite(tex, img.width / 200, img.height / 200, { order: 100 + base });
       s.position.set(x, this.terrain.heightAt(x, z) + 0.05, z);
       this.scene.add(s);
-      this.spots.push({ target: { type: 'town', id: l.id }, x, z: Math.min(z + 0.15, wz(1040)), meshes: [s], hover: 0 });
+      this.spots.push({ target: { type: 'town', id: l.id }, ...this.stand(tx, ty), meshes: [s], hover: 0 });
     }));
   }
 
@@ -169,17 +194,37 @@ export class MapScene {
     await Promise.all(QUESTS.map(async (q) => {
       const tex = await texture(`/assets/mon/${q.sprite}.webp`);
       const p = progress(q.id), dead = p.status === 'approve';
-      const x = wx(q.x), z = wz(q.y), y0 = this.terrain.heightAt(x, z);
-      const body = new Sprite(dead ? bone : tex, dead ? 2.45 : q.w / 100, dead ? 0.8 : q.h / 100, { order: (q.fly ? 1400 : 101) + q.y, flip: q.flip && !dead });
+      const [mx, my] = DATA.golang.spots[q.id];
+      const x = wx(mx), z = wz(my), y0 = this.terrain.heightAt(x, z);
+      const body = new Sprite(dead ? bone : tex, dead ? 2.45 : q.w / 100, dead ? 0.8 : q.h / 100, { order: (q.fly ? 400 : 101) + my, flip: q.flip && !dead });
       const shadow = new Shadow(tex, q.w / 100, q.h / 100, 0.34, q.flip);
       shadow.visible = !dead;
       const b = drawBadge(q.id, p.status, q.difficulty, p.score);
-      const badge = new Sprite(b.tex, b.w, b.h, { order: 2500 + q.y });
+      const badge = new Sprite(b.tex, b.w, b.h, { order: ORDER.badge + my });
       this.scene.add(body, shadow, badge);
-      const spot: Spot = { target: { type: 'quest', id: q.id }, x: x - 0.2, z: Math.min(z + 0.35, wz(1040)), meshes: [body, badge], hover: 0 };
+      const spot: Spot = { target: { type: 'quest', id: q.id }, ...this.stand(mx - q.w * 0.3, my + 52), meshes: [body, badge], hover: 0 };
       this.spots.push(spot);
-      this.monsters.push({ q, body, shadow, badge, spot, dead, y0, hurt: 0 });
+      this.monsters.push({ q, x, z, body, shadow, badge, spot, dead, y0, hurt: 0 });
     }));
+  }
+
+  /** A signpost at the end of the road leads back to the world map. */
+  private addExit() {
+    const c = document.createElement('canvas');
+    c.width = 320; c.height = 260;
+    const g = c.getContext('2d')!;
+    g.lineJoin = 'round'; g.strokeStyle = '#33201a'; g.lineWidth = 8;
+    g.fillStyle = '#7a4a2a'; g.beginPath(); g.rect(146, 60, 28, 192); g.fill(); g.stroke();
+    g.fillStyle = '#c08a4e'; g.beginPath(); g.moveTo(62, 28); g.lineTo(306, 28); g.lineTo(306, 116); g.lineTo(62, 116); g.lineTo(14, 72); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#33201a'; g.font = '400 38px Chango, Kanit, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('World map', 182, 74, 220);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const [ex, ey] = DATA.golang.exit!, x = wx(ex + 95), z = wz(ey - 12), y = this.terrain.heightAt(x, z);
+    const s = new Sprite(tex, 1.35, 1.1, { order: 100 + ey - 12 }), sh = new Shadow(tex, 1.35, 1.1);
+    s.position.set(x, y, z); sh.position.set(x, y + 0.01, z);
+    this.scene.add(s, sh);
+    this.spots.push({ target: { type: 'exit', id: 0 }, ...this.stand(ex, ey), meshes: [s], hover: 0 });
   }
 
   refresh(id: number) {
@@ -194,8 +239,10 @@ export class MapScene {
 
   key(code: string, down: boolean) {
     if (down) this.keys.add(code); else this.keys.delete(code);
-    if (down && (code === 'Enter' || code === 'Space') && this.close) this.events.arrive(this.close.target);
+    if (down && (code === 'Enter' || code === 'Space')) this.enter();
   }
+  /** Goes in at the place the prompt names. */
+  enter() { if (this.close) this.head(this.close); }
   releaseKeys() { this.keys.clear(); }
 
   private pick(nx: number, ny: number): Spot | null {
@@ -222,35 +269,53 @@ export class MapScene {
 
   click(nx: number, ny: number) {
     const s = this.pick(nx, ny);
-    if (s) return this.flyTo(s);
+    if (s) return this.head(s);
     this.ray.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
-    const hit = this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-    if (!hit) return;
-    this.goal = { x: THREE.MathUtils.clamp(hit.x, -9.2, 9.2), z: THREE.MathUtils.clamp(hit.z, -5.6, 5.9), spot: null };
-    this.pan.set(0, 0);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
+    for (let i = 0; i < 4; i++) { // settle on the uneven ground under the pointer
+      if (!this.ray.ray.intersectPlane(plane, hit)) return;
+      plane.constant = -this.terrain.heightAt(hit.x, hit.z);
+    }
+    this.walkTo({ x: mapX(hit.x), y: mapY(hit.z) });
   }
 
-  private flyTo(s: Spot) {
-    sfx('whoosh');
+  walkTo(p: Point, spot: Spot | null = null) {
+    const from = { x: mapX(this.pos.x), y: mapY(this.pos.y) }, legs = this.walk.path(from, p);
     this.pan.set(0, 0);
-    if (Math.hypot(this.pos.x - s.x, this.pos.y - s.z) < 0.5) return this.events.arrive(s.target);
-    this.goal = { x: s.x, z: s.z, spot: s };
+    if (!legs.length) return;
+    let far = 0;
+    legs.reduce((a, b) => { far += Math.hypot(b.x - a.x, b.y - a.y); return b; }, from);
+    this.route = { legs, spot, run: far > 700 };
+    const end = legs[legs.length - 1], x = wx(end.x), z = wz(end.y);
+    this.marker.position.set(x, this.terrain.heightAt(x, z) + 0.03, z);
+  }
+  /** Walks up to a town or a monster and opens it on arrival. */
+  private head(s: Spot) {
+    if (Math.hypot(this.pos.x - s.x, this.pos.y - s.z) < 0.5) return this.arrive(s);
+    this.walkTo({ x: mapX(s.x), y: mapY(s.z) }, s);
   }
   goTo(t: Target) {
     const s = this.spots.find((x) => x.target.type === t.type && x.target.id === t.id);
-    if (s) this.flyTo(s);
+    if (s) this.head(s);
+  }
+  private arrive(s: Spot) {
+    this.last = s;
+    this.route = null;
+    const m = this.monsters.find((n) => n.spot === s);
+    if (m) this.hero.face(m.x - this.pos.x, 0);
+    if (this.active) this.events.arrive(s.target);
   }
 
   // ---- battle --------------------------------------------------------------
 
   setFocus(id: number | null) {
     const m = this.monsters.find((n) => n.q.id === id);
-    this.focus = m ? { id: m.q.id, x: m.spot.x + 0.2, z: m.spot.z - 0.6, dist: 9 } : null;
+    this.focus = m ? { id: m.q.id, x: m.x, z: m.z - 0.25, dist: 9 } : null;
   }
 
   private burst(x: number, y: number, z: number, n: number) {
     for (let i = 0; i < n; i++) {
-      const s = 0.12 + Math.random() * 0.16, m = new Sprite(this.sparkTex[i % 2], s, s, { order: 5000 });
+      const s = 0.12 + Math.random() * 0.16, m = new Sprite(this.sparkTex[i % 2], s, s, { order: ORDER.spark });
       m.position.set(x, y, z);
       this.scene.add(m);
       const a = Math.random() * 6.3, v = 1 + Math.random() * 2.6;
@@ -271,6 +336,7 @@ export class MapScene {
       slash.scale.x = i % 2 ? -2 : 2;
       slash.set('uOpacity', 1);
       m.hurt = 1; this.shake = 0.5;
+      this.hero.jump();
       sfx('hit');
       this.burst(m.body.position.x, cy, m.body.position.z, 7);
       await wait(120);
@@ -299,7 +365,7 @@ export class MapScene {
     g.fillStyle = '#fff'; g.shadowColor = '#ffd23d'; g.shadowBlur = 18; g.fill(); g.fill();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    const s = new Sprite(t, 2, 1.7, { order: 4900, opacity: 0 });
+    const s = new Sprite(t, 2, 1.7, { order: ORDER.slash, opacity: 0 });
     this.scene.add(s);
     return s;
   }
@@ -309,14 +375,14 @@ export class MapScene {
   update(dt: number, aspect: number) {
     const t = clock.value;
     this.movers.forEach((f) => f(t));
-    this.fly(dt, t);
+    this.step(dt, t);
     this.animate(dt, t);
 
     // camera
     const f = this.focus;
     this.dist += ((f ? f.dist : this.zoom) - this.dist) * ease(3, dt);
     const half = this.dist * Math.tan(Math.PI / 12);
-    const lx = Math.max(0, 9.9 - half * aspect * 0.86), lz = Math.max(0, 6.4 - half * 0.95);
+    const lx = Math.max(0, area.w / 200 + 0.3 - half * aspect * 0.86), lz = Math.max(0, wz(area.h) + 0.2 - half * 0.95);
     const tx = THREE.MathUtils.clamp(f ? f.x : this.pos.x + this.pan.x, -lx, lx);
     const tz = THREE.MathUtils.clamp(f ? f.z : this.pos.y + this.pan.y - 0.6, -lz - 0.2, lz);
     if (!f) this.pan.set(THREE.MathUtils.clamp(this.pan.x, -lx - this.pos.x, lx - this.pos.x), THREE.MathUtils.clamp(this.pan.y, -lz - 0.2 - this.pos.y + 0.6, lz - this.pos.y + 0.6));
@@ -340,32 +406,48 @@ export class MapScene {
     this.camera.updateProjectionMatrix();
   }
 
-  private fly(dt: number, t: number) {
+  private step(dt: number, t: number) {
     const k = this.keys, any = (...c: string[]) => (c.some((x) => k.has(x)) ? 1 : 0);
     const dir = new THREE.Vector2(any('KeyD', 'ArrowRight') - any('KeyA', 'ArrowLeft'), any('KeyS', 'ArrowDown') - any('KeyW', 'ArrowUp'));
-    if (dir.lengthSq()) {
-      this.goal = null; this.pan.set(0, 0);
-      dir.normalize().multiplyScalar(4.4);
-    } else if (this.goal) {
-      dir.set(this.goal.x - this.pos.x, this.goal.z - this.pos.y);
-      const d = dir.length();
-      if (d < 0.12) {
-        const s = this.goal.spot;
-        this.goal = null;
-        dir.set(0, 0);
-        if (s && this.active) this.events.arrive(s.target);
-      } else dir.setLength(Math.min(6.5, 1.2 + d * 3));
+    const free = (x: number, z: number) => this.walk.ok(mapX(x), mapY(z));
+    const p = this.pos, x0 = p.x, z0 = p.y;
+    let arrived: Spot | null = null;
+    if (!this.active || this.paused) this.vel.set(0, 0);
+    else if (dir.lengthSq()) {
+      this.route = null; this.pan.set(0, 0);
+      this.vel.lerp(dir.normalize().multiplyScalar(any('ShiftLeft', 'ShiftRight') ? RUN : WALK), ease(14, dt));
+      const nx = p.x + this.vel.x * dt, nz = p.y + this.vel.y * dt;
+      if (free(nx, nz)) p.set(nx, nz);
+      else if (free(nx, p.y)) p.x = nx; // slide along whatever is in the way
+      else if (free(p.x, nz)) p.y = nz;
+      this.hero.face(dir.x, dir.y);
+    } else if (this.route) {
+      let left = (this.route.run ? RUN : WALK) * dt;
+      while (left > 0 && this.route) {
+        const n = this.route.legs[0], dx = wx(n.x) - p.x, dz = wz(n.y) - p.y, d = Math.hypot(dx, dz);
+        if (d > 0.02) this.hero.face(dx, dz);
+        if (d > left) { p.x += (dx / d) * left; p.y += (dz / d) * left; break; }
+        p.set(wx(n.x), wz(n.y));
+        left -= d;
+        this.route.legs.shift();
+        if (!this.route.legs.length) { arrived = this.route.spot; this.route = null; }
+      }
+      this.vel.set(0, 0);
+    } else this.vel.multiplyScalar(1 - ease(20, dt));
+
+    const mx = mapX(p.x), my = mapY(p.y), ground = Math.max(this.terrain.heightAt(p.x, p.y), this.walk.deck(mx, my));
+    if (this.hero.pose(p.x, ground, p.y, Math.hypot(p.x - x0, p.y - z0), 100 + my, dt, t)) sfx('step');
+    this.marker.material.opacity += ((this.route ? 0.85 : 0) - this.marker.material.opacity) * ease(8, dt);
+    this.marker.scale.setScalar(1 + (calm ? 0 : Math.sin(t * 6) * 0.12));
+    for (const o of this.props) {
+      const seen = Math.abs(o.x - this.look.x) < this.dist * 0.85 + o.r && Math.abs(o.z - this.look.y) < this.dist * 0.9 + o.r;
+      for (const m of o.parts) m.visible = seen;
     }
-    this.vel.lerp(dir, ease(6, dt));
-    this.pos.addScaledVector(this.vel, dt);
-    this.pos.set(THREE.MathUtils.clamp(this.pos.x, -9.3, 9.3), THREE.MathUtils.clamp(this.pos.y, -5.7, 6));
-    const g = this.terrain.heightAt(this.pos.x, this.pos.y);
-    const bob = calm ? 0 : Math.sin(t * 1.7) * 0.07;
-    this.balloon.position.set(this.pos.x, g + 0.62 + bob, this.pos.y);
-    this.balloon.rotation.z = -this.vel.x * 0.045 + (calm ? 0 : Math.sin(t * 1.1) * 0.03);
-    this.balloon.renderOrder = 100 + mapY(this.pos.y) + 90;
-    this.balloonShadow.position.set(this.pos.x + 0.2, g + 0.02, this.pos.y);
-    this.balloonShadow.scale.setScalar(1 - bob);
+
+    if (this.last && Math.hypot(this.last.x - p.x, this.last.z - p.y) > 0.95) this.last = null;
+    // walking up to a town or a monster is enough; passing by on the way somewhere else is not
+    if (!arrived && dir.lengthSq() && this.active && !this.paused) arrived = this.spots.find((s) => s !== this.last && Math.hypot(s.x - p.x, s.z - p.y) < 0.42) ?? null;
+    if (arrived) this.arrive(arrived);
 
     let close: Spot | null = null, best = 1.15;
     for (const s of this.spots) {
@@ -379,14 +461,14 @@ export class MapScene {
     for (const s of this.spots) {
       const want = s === this.hovered || s === this.close ? 1 : 0;
       s.hover += (want - s.hover) * ease(9, dt);
-      if (s.target.type === 'town') {
+      if (s.target.type !== 'quest') {
         const m = s.meshes[0], k = 1 + s.hover * 0.16;
         m.scale.set(m.w * k, m.h * k, 1);
       }
     }
     for (const m of this.monsters) {
       const beat = calm ? 0 : Math.sin(t * 2.1 + m.q.id * 1.7), fly = m.dead ? 0 : (m.q.fly ?? 0) / 100;
-      const x = wx(m.q.x), z = wz(m.q.y), grow = 1 + m.spot.hover * 0.08;
+      const { x, z } = m, grow = 1 + m.spot.hover * 0.08;
       m.hurt = Math.max(0, m.hurt - dt * 4);
       m.body.set('uFlash', m.hurt * 0.85);
       const y = m.y0 + fly + (fly ? beat * 0.12 : 0);
@@ -412,6 +494,26 @@ export class MapScene {
       this.scene.remove(s.m); s.m.material.dispose();
       return false;
     });
+  }
+
+  /** Where the player and the places are, from 0 to 1 across the map, for the overview. */
+  overview() {
+    const at = (x: number, z: number): [number, number] => [mapX(x) / area.w, mapY(z) / area.h];
+    return {
+      hero: at(this.pos.x, this.pos.y),
+      spots: this.spots.map((s) => ({ at: at(s.x, s.z), type: s.target.type, done: this.monsters.some((m) => m.spot === s && m.dead) })),
+    };
+  }
+
+  /** Map pixels for a point given from 0 to 1 across the map. */
+  place(u: number, v: number): Point { return { x: u * area.w, y: v * area.h }; }
+
+  /** Larger scenery as coloured spots for the overview. */
+  thickets() {
+    return DATA[this.name].items.filter((i) => /forest|wood|pines|peak|hill|cave|tree|obelisk/.test(i.tex)).map((i) => ({
+      x: (i.x + i.w / 2) / area.w, y: (i.base - i.h * 0.25) / area.h, r: i.w / 2.4 / area.w,
+      color: /peak|hill|cave/.test(i.tex) ? (i.tex.startsWith('world') ? '#d99b1c' : '#a9b0b8') : /pines|obelisk|world\/tree/.test(i.tex) ? '#44767a' : '#5d9a45',
+    }));
   }
 
   dispose() {

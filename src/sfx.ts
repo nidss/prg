@@ -14,12 +14,12 @@ function tone(freq: number, at: number, len: number, type: OscillatorType, vol: 
 }
 
 /** Short synthesised effects. The first one always follows a click, so browsers allow it. */
-export function sfx(name: 'click' | 'whoosh' | 'hit' | 'win' | 'coin' | 'no') {
+export function sfx(name: 'click' | 'hit' | 'win' | 'coin' | 'no' | 'step') {
   if (muted) return;
   ctx ??= new AudioContext();
   if (ctx.state === 'suspended') void ctx.resume();
   if (name === 'click') tone(420, 0, 0.07, 'triangle', 0.12, 640);
-  if (name === 'whoosh') tone(180, 0, 0.3, 'sine', 0.1, 420);
+  if (name === 'step') tone(150, 0, 0.05, 'triangle', 0.035, 80);
   if (name === 'hit') { tone(210, 0, 0.14, 'square', 0.08, 60); tone(900, 0, 0.05, 'triangle', 0.1, 300); }
   if (name === 'coin') { tone(988, 0, 0.08, 'square', 0.05); tone(1319, 0.08, 0.2, 'square', 0.05); }
   if (name === 'no') tone(200, 0, 0.25, 'sawtooth', 0.05, 110);
