@@ -273,17 +273,44 @@ def skeleton(name, bones):
     return ob
 
 
+FPS = 30
+# Parts that trail behind what carries them: bone name start -> (how much, swings per second)
+SOFT = {'tail': (.5, 2.6), 't1': (.45, 2.6), 't2': (.55, 2.4), 't3': (.6, 2.2), 'ear': (.6, 3), 'cape': (.6, 2.4), 'cap': (.4, 3.2), 'head': (.22, 4), 'fore': (.3, 4.5), 'hand': (.35, 5), 'claw': (.35, 4), 'wb': (.4, 2.6), 'top': (.4, 3)}
+LOOPS = ('idle', 'walk', 'run', 'guard')
+
+
+def soften(rig, frames, loop):
+    """Let loose parts lag and swing past, each on a spring that follows the bones it hangs from."""
+    zero = (0, 0, 0); out = [dict(f) for f in frames]
+    for b in rig.data.bones:
+        k = next((v for n, v in SOFT.items() if b.name.startswith(n)), None)
+        up = [q.name for q in b.parent_recursive if q.name != 'root']
+        if not k or not up or not any(n in f for f in frames for n in up): continue
+        amount, w = k[0], k[1] * math.tau
+        for ax in range(3):
+            goal = [f.get(b.name, zero)[ax] + sum(f.get(n, zero)[ax] for n in up) for f in frames]
+            x, v, run = goal[0], 0, frames[:-1] * 4 + frames if loop else frames
+            for i in range(len(run)):
+                g = goal[i % (len(frames) - 1) if loop and i < len(run) - 1 else i if not loop else -1]
+                for _ in range(6): v += ((g - x) * w * w - v * w * 1.05) / FPS / 6; x += v / FPS / 6
+                n = i - (len(run) - len(frames))
+                if n >= 0: own = list(out[n].get(b.name, zero)); own[ax] += max(-20, min(20, (x - g) * amount)); out[n][b.name] = tuple(own)
+    return out
+
+
 def animate(rig, name, seconds, pose, keys=12):
     """pose(t) for t from 0 to 1 gives bone -> (x, y, z) degrees about the world axes, plus optional 'bone@' -> (dx, dy, dz)."""
+    bpy.context.scene.render.fps = FPS; count = round(seconds * FPS)
     act = bpy.data.actions.new(name); act.use_fake_user = True
     rig.animation_data_create(); rig.animation_data.action = act
-    used = set().union(*(pose(i / keys) for i in range(keys + 1)))
-    for i in range(keys + 1):
-        p, frame = pose(i / keys), 1 + i / keys * seconds * 30
+    frames = soften(rig, [pose(i / count) for i in range(count + 1)], name in LOOPS); used = set().union(*frames)
+    for frame, p in enumerate(frames):
         for pb in rig.pose.bones:
             rest = pb.bone.matrix_local.to_3x3()
             if pb.name in used:
-                q = Euler([math.radians(a) for a in p.get(pb.name, (0, 0, 0))]).to_matrix()
+                a = p.get(pb.name, (0, 0, 0))
+                if pb.name == 'jaw': a = (max(0, a[0]), *a[1:])
+                q = Euler([math.radians(x) for x in a]).to_matrix()
                 pb.rotation_quaternion = (rest.inverted() @ q @ rest).to_quaternion()
                 pb.keyframe_insert('rotation_quaternion', frame=frame)
             if pb.name + '@' in used:
@@ -292,10 +319,34 @@ def animate(rig, name, seconds, pose, keys=12):
     slot = rig.animation_data.action_slot
     rig.animation_data.action = None
     tr = rig.animation_data.nla_tracks.new(); tr.name = name
-    st = tr.strips.new(name, 1, act); st.name = name
+    st = tr.strips.new(name, 0, act); st.name = name
     if slot: st.action_slot = slot
     tr.mute = True
     for pb in rig.pose.bones: pb.rotation_quaternion = (1, 0, 0, 0); pb.location = (0, 0, 0)
+
+
+def stride(u, duty, reach=.75):
+    """One foot through a step: how far along (-1 ahead, 1 behind) and how far through the air (0 to 1, or None on the ground).
+    On the ground it moves back evenly, as the ground does; in the air it carries on past both ends."""
+    u %= 1
+    if u < duty: return -1 + 2 * u / duty, None
+    w = (u - duty) / (1 - duty); m = 2 / duty * (1 - duty) * reach
+    return (2 * w ** 3 - 3 * w * w + 1) + (w ** 3 - 2 * w * w + w) * m - (3 * w * w - 2 * w ** 3) + (w ** 3 - w * w) * m, w
+
+
+def post(n, u, duty, swing, lift):
+    """A leg of one piece: it swings from the hip and is drawn up as it comes forward."""
+    along, air = stride(u, duty); up = 0 if air is None else math.sin(math.pi * air) ** 1.2
+    return {n: (along * swing - up * swing * .3, 0, 0), n + '@': (0, 0, up * lift)}
+
+
+def reach_leg(hip, knee, ankle, y, z, side=-1):
+    """Turns of thigh and shin, in degrees, that bring the ankle to (y, z). Points are (y, z) at rest; the knee bends to side."""
+    a, b = math.dist(hip, knee), math.dist(knee, ankle); dy, dz = y - hip[0], z - hip[1]
+    d = min(max(math.hypot(dy, dz), abs(a - b) + .01), (a + b) * .9995); ang = lambda p, q: math.atan2(q[0] - p[0], p[1] - q[1])
+    line = math.atan2(dy, -dz); A = math.acos((a * a + d * d - b * b) / (2 * a * d)); B = math.acos((b * b + d * d - a * a) / (2 * b * d))
+    thigh = line + side * A - ang(hip, knee); shin = line - side * B - ang(knee, ankle)
+    return math.degrees(thigh), math.degrees(shin - thigh)
 
 
 def export(name, objects=None):
@@ -350,4 +401,4 @@ def play(rig, name, t):
     for tr in rig.animation_data.nla_tracks:
         tr.mute = tr.name != name
         if tr.name == name: end = tr.strips[0].frame_end
-    f = 1 + (end - 1) * t; bpy.context.scene.frame_set(int(f), subframe=f % 1)
+    f = end * t; bpy.context.scene.frame_set(int(f), subframe=f % 1)

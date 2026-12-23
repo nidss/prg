@@ -10,7 +10,7 @@ wave = lambda t, n=1, o=0: sin((t * n + o) * 2 * pi)
 def ease(u): u = min(1, max(0, u)); return u * u * (3 - 2 * u)
 def bump(t, a, b, c):
     """0 at a, 1 at b, back to 0 at c."""
-    return ease((t - a) / (b - a)) if t < b else 1 - ease((t - b) / (c - b))
+    return ease((t - a) / (b - a)) if t < b else (lambda u: 1 - ease(u * 1.25) - .1 * sin(pi * max(0, u * 1.6 - .6)) * (u > .375))(min(1, (t - b) / (c - b)))
 def eye(m, p, r, bone, iris='#ffcf33', slit=True, turn=0, side=1):
     m.ball(p, r, '#fff7e0', bone=bone, n=12)
     d = Vector((side * cos(math.radians(turn)), -sin(math.radians(turn)), .08)).normalized(); q = Vector(p) + d * r * .62
@@ -41,7 +41,11 @@ def slime():
     m.build(rig=rig, ao=.3)
     def sq(a): return {'low@': (0, 0, a * .05), 'top@': (0, 0, a * .12)}
     animate(rig, 'idle', 1.6, lambda t: {**sq(wave(t)), 'top': (wave(t, 1, .2) * 4, wave(t) * 4, 0)})
-    animate(rig, 'walk', .7, lambda t: {'root@': (0, 0, max(0, sin(t * pi * 2)) * .3), **sq(1.4 * sin(t * 2 * pi)), 'low': (-wave(t) * 8, 0, 0)})
+    def hop(t):
+        """Gather, spring, stretch in the air, land and wobble."""
+        air = sin(pi * (t - .28) / .42) if .28 < t < .7 else 0; low = bump(t, .04, .22, .32) + 1.1 * bump(t, .66, .76, .94); wob = .35 * bump(t, .84, .92, 1)
+        return {'root@': (0, 0, air * .34), **sq(1.5 * air - 1.7 * low + wob), 'low': (14 * bump(t, .2, .34, .5) - 16 * bump(t, .45, .64, .8), 0, 0), 'top': (-10 * bump(t, .22, .38, .55) + 16 * bump(t, .62, .74, .95), 0, 0)}
+    animate(rig, 'walk', .7, hop)
     animate(rig, 'attack', .7, lambda t: {'root@': (0, -.6 * bump(t, .3, .55, 1) + .15 * bump(t, 0, .28, .4), .28 * bump(t, .3, .45, .6)), 'low': (26 * bump(t, .3, .55, .9), 0, 0), **sq(-1.8 * bump(t, 0, .25, .4) + 1.8 * bump(t, .35, .5, .8))})
     animate(rig, 'hit', .35, lambda t: {'low': (-22 * bump(t, 0, .3, 1), 0, 14 * bump(t, 0, .3, 1)), **sq(-2 * bump(t, 0, .3, 1))})
     animate(rig, 'die', .8, lambda t: {'low@': (0, 0, -.12 * ease(t * 1.4)), 'top@': (0, 0, -.42 * ease(t * 1.4)), 'top': (40 * ease(t), 0, 0)})
@@ -87,13 +91,25 @@ def biped(name, S, back, belly, mark, big, pattern):
         u = i / (8 if big else 6); y = hy + .12 + u * (1.5 - hy) * .72; z = float(np.interp(-y, [-1.9, -.85, 0, .4, -neck[1], -hy], [1.36, 1.12, 1.08, 1.2, neck[2], hz])) + float(np.interp(-y, [-1.35, -.85, 0, .4, -neck[1], -hy], [.07, .14, .29, .24, .16, .18])) * f
         r = (.055 + .035 * sin(u * pi)) * f; m.cone([c * S for c in (0, y, z - .03)], r * S, .003, r * 2.6 * S, mark, rot=(-34, 0, 0), n=5, bone=('head' if u < .15 else 'chest' if u < .4 else 'hips' if u < .68 else 'tail1'), smooth=False, scale=(.45, 1, 1))
     m.build(rig=rig, ao=.45, ao_len=.6 * S, keep=.55)
-    sw = 24 if big else 38
-    def legs(t, k): 
-        a = wave(t); c = cos(t * 2 * pi)
-        return {'legL': (-a * sw * k, 0, 0), 'legR': (a * sw * k, 0, 0), 'shinL': (max(0, c) * 34 * k, 0, 0), 'shinR': (max(0, -c) * 34 * k, 0, 0), 'footL': (a * sw * .5 * k - max(0, c) * 20 * k, 0, 0), 'footR': (-a * sw * .5 * k - max(0, -c) * 20 * k, 0, 0)}
+    duty, step, lift = (.56, .36, .2) if big else (.42, .42, .3)
+    def legs(t, dx, dz):
+        """Both feet through a stride, toes gripping the ground, while the hips are at (dx to the side, dz up)."""
+        out = {}
+        for n, u in (('L', t % 1), ('R', (t + .5) % 1)):
+            along, air = stride(u, duty); k = u / duty
+            pitch = 46 * max(0, (k - .5) / .5) ** 1.5 if air is None else 46 * (1 - air) ** 1.3 * (1 + air) - 14 * max(0, air - .5)
+            up = 0 if air is None else lift * sin(pi * air) ** 1.2; a = math.radians(pitch); y, z = .16 + .12, .24      # turning on the toes
+            ay, az = -.12 + along * step + y * cos(a) - z * sin(a), up + y * sin(a) + z * cos(a)
+            th, sh = reach_leg((.08, 1.0), (-.14, .6), (.16, .24), ay, az - dz)
+            out |= {f'leg{n}': (th, math.degrees(math.atan2(dx, 1)), 0), f'shin{n}': (sh, 0, 0), f'foot{n}': (pitch - th - sh, 0, 0)}
+        return out
     def tail(t, k, n=1): return {'tail1': (0, 0, wave(t, n) * 9 * k), 'tail2': (0, 0, wave(t, n, -.12) * 13 * k), 'tail3': (0, 0, wave(t, n, -.24) * 16 * k)}
-    animate(rig, 'idle', 2.2, lambda t: {**tail(t, 1), 'chest': (wave(t) * 2, 0, 0), 'head': (-wave(t) * 2, 0, wave(t, 1, .1) * 8), 'jaw': (max(0, wave(t)) * 7, 0, 0), 'armL': (wave(t) * 5, 0, 0), 'armR': (wave(t) * 5, 0, 0)})
-    animate(rig, 'walk', 1.0 if big else .62, lambda t: {**legs(t, 1), **tail(t, 1.2), 'hips': (0, wave(t) * 2.5, wave(t) * 5), 'head': (wave(t, 2) * 4, 0, -wave(t) * 5), 'hips@': (0, 0, abs(cos(t * 2 * pi)) * .06 * S)}, keys=16)
+    animate(rig, 'idle', 2.2, lambda t: {**tail(t, 1), 'hips@': (0, 0, (wave(t) - 1) * .012 * S), 'chest': (wave(t) * 2.5, 0, 0), 'head': (-wave(t) * 2, 0, wave(t, 1, .1) * 8), 'jaw': (max(0, wave(t)) * 7, 0, 0), 'armL': (wave(t) * 5, 0, 0), 'armR': (wave(t) * 5, 0, 0)})
+    def walk(t):
+        c, mid, up = cos(t * 2 * pi), cos((t - duty / 2) * 2 * pi), cos((t - duty / 2) * 4 * pi); dx, dz = .05 * mid, -.09 + (.025 if big else -.035) * up
+        return {**legs(t, dx, dz), 'hips@': (dx * S, 0, dz * S), 'hips': (2 - up * 1.5, -mid * 3, -c * 5), 'chest': (2 + up * 2, mid * 3, c * 9), 'head': (-3 - up * 4, 0, -c * 5), 'jaw': (4 + 4 * up, 0, 0),
+                'tail1': (up * 3, 0, c * 10), 'tail2': (up * 4, 0, cos(t * 2 * pi - .7) * 12), 'tail3': (up * 4, 0, cos(t * 2 * pi - 1.4) * 14), 'armL': (c * 12 - 6, 0, 0), 'armR': (-c * 12 - 6, 0, 0), 'foreL': (-10 - up * 6, 0, 0), 'foreR': (-10 - up * 6, 0, 0)}
+    animate(rig, 'walk', 1.0 if big else .5, walk); print(name, 'walks at', round(2 * step * S / duty / (1.0 if big else .5), 2))
     animate(rig, 'attack', 1.0 if big else .7, lambda t: {'hips': (-16 * bump(t, 0, .3, .5) + 20 * bump(t, .35, .55, 1), 0, 0), 'chest': (-14 * bump(t, 0, .3, .5) + 16 * bump(t, .35, .55, 1), 0, 0), 'head': (-20 * bump(t, 0, .3, .5) + 10 * bump(t, .4, .55, 1), 0, 0), 'jaw': (46 * bump(t, .1, .42, .56), 0, 0),
         'root@': (0, (.14 * bump(t, 0, .3, .45) - .42 * bump(t, .35, .55, 1)) * S, 0), 'tail1': (-14 * bump(t, .3, .5, 1), 0, 0), 'armL': (-40 * bump(t, .3, .5, 1), 0, 0), 'armR': (-40 * bump(t, .3, .5, 1), 0, 0)}, keys=18)
     animate(rig, 'roar', 1.8, lambda t: {'hips': (-14 * bump(t, 0, .3, 1), 0, 0), 'chest': (-12 * bump(t, 0, .3, 1), 0, 0), 'head': (-14 * bump(t, 0, .3, 1), 0, wave(t, 5) * 6 * bump(t, .2, .5, 1)), 'jaw': (50 * bump(t, .1, .35, 1), 0, 0), **tail(t, 2, 3)}, keys=30)
@@ -139,8 +155,11 @@ def stego():
     m.build(rig=rig, ao=.45, ao_len=.5, keep=.6)
     animate(rig, 'idle', 2.6, lambda t: {'tail1': (0, 0, wave(t) * 10), 'tail2': (0, 0, wave(t, 1, -.15) * 14), 'neck': (wave(t) * 4, 0, 0), 'head': (-wave(t) * 5, 0, wave(t, 1, .2) * 10), 'body@': (0, 0, wave(t) * .012)})
     def walk(t):
-        a, c = wave(t), cos(t * 2 * pi); return {'flL': (-a * 26, 0, 0), 'hlR': (-a * 26, 0, 0), 'flR': (a * 26, 0, 0), 'hlL': (a * 26, 0, 0), 'body': (0, a * 3, a * 3), 'body@': (0, 0, abs(c) * .04), 'tail1': (0, 0, -a * 12), 'tail2': (0, 0, -a * 14), 'head': (abs(c) * 6, 0, -a * 4)}
-    animate(rig, 'walk', .9, walk, keys=16)
+        """Four beats: hind, fore, other hind, other fore."""
+        a, c = sin(t * 2 * pi), cos(t * 2 * pi); thud = abs(sin(t * 4 * pi + .5))
+        return {**post('hlL', t, .64, 24, .11), **post('flL', t + .75, .64, 26, .11), **post('hlR', t + .5, .64, 24, .11), **post('flR', t + .25, .64, 26, .11), 'body': (sin(t * 4 * pi) * 1.5, c * 3.5, a * 4), 'body@': (c * .025, 0, thud * .035 - .02), 'neck': (thud * 4, 0, -a * 5),
+                'head': (-thud * 5, 0, -a * 4), 'tail1': (thud * 3, 0, -c * 11), 'tail2': (thud * 4, 0, -cos(t * 2 * pi - .8) * 15)}
+    animate(rig, 'walk', .9, walk); print('stego walks at', round(4 * sin(math.radians(25)) * .55 / 2 / .64 / .9, 2))
     animate(rig, 'attack', .9, lambda t: {'root': (0, 0, 35 * bump(t, 0, .3, .5) - 120 * bump(t, .35, .6, 1)), 'tail1': (0, 0, 30 * bump(t, 0, .3, .5) - 34 * bump(t, .4, .6, 1)), 'tail2': (0, 0, 36 * bump(t, 0, .32, .5) - 40 * bump(t, .42, .62, 1)), 'body@': (0, 0, -.05 * bump(t, .1, .4, .8))}, keys=20)
     animate(rig, 'hit', .4, lambda t: {'body': (0, 0, 8 * bump(t, 0, .3, 1)), 'neck': (-16 * bump(t, 0, .3, 1), 0, 14 * bump(t, 0, .3, 1)), 'body@': (0, .06 * bump(t, 0, .3, 1), 0)})
     animate(rig, 'die', 1.0, lambda t: {'root': (0, 88 * ease(t * 1.5 - .3), 0), 'root@': (0, 0, .36 * ease(t * 1.5 - .3)), 'neck': (20 * ease(t * 2), 0, 0), 'tail1': (0, 0, 18 * ease(t)), 'flL': (-14 * ease(t), 0, 0), 'hlL': (14 * ease(t), 0, 0)}, keys=16)

@@ -8,7 +8,7 @@ sin, cos, pi = math.sin, math.cos, math.pi
 X = lambda s, p: (p[0] * s, p[1], p[2])
 wave = lambda t, n=1, o=0: sin((t * n + o) * 2 * pi)
 def ease(u): u = min(1, max(0, u)); return u * u * (3 - 2 * u)
-def bump(t, a, b, c): return ease((t - a) / (b - a)) if t < b else 1 - ease((t - b) / (c - b))
+def bump(t, a, b, c): return ease((t - a) / (b - a)) if t < b else (lambda u: 1 - ease(u * 1.25) - .1 * sin(pi * max(0, u * 1.6 - .6)) * (u > .375))(min(1, (t - b) / (c - b)))
 SIDES = ((1, 'L'), (-1, 'R'))
 def eye(m, p, r, bone, iris='#ffcf33', turn=0, side=1, slit=1.0, white='#fffdf2'):
     m.ball(p, r, white, bone=bone, n=12); d = Vector((side * sin(math.radians(turn)), -cos(math.radians(turn)), .05)).normalized()
@@ -85,7 +85,12 @@ def golem():
     m.cone((0, -.52, 1.36), .16, .16, .08, S3, rot=(90, 0, 0), n=6, bone='chest', smooth=False); m.cone((0, -.56, 1.36), .1, .02, .08, G, rot=(90, 0, 0), n=6, bone='chest', smooth=False, top='#fff0a0')
     m.build(rig=rig, ao=.5, ao_len=.6)
     animate(rig, 'idle', 2.6, lambda t: {'chest': (wave(t) * 2, 0, 0), 'armL': (wave(t) * 3, -4, 0), 'armR': (wave(t) * 3, 4, 0), 'head': (0, 0, wave(t, 1, .2) * 10)})
-    animate(rig, 'walk', 1.1, lambda t: {'legL': (-wave(t) * 26, 0, 0), 'legR': (wave(t) * 26, 0, 0), 'armL': (wave(t) * 22, 0, 0), 'armR': (-wave(t) * 22, 0, 0), 'hips': (0, wave(t) * 5, wave(t) * 6), 'hips@': (0, 0, abs(wave(t, 1, .25)) * .07)}, keys=16)
+    def walk(t):
+        """Stone is heavy: it tips over the standing leg, then drops onto the other."""
+        c, mid, thud = cos(t * 2 * pi), cos((t - .3) * 2 * pi), max(0, cos((t * 2 - .1) * 2 * pi)) ** 2
+        return {**post('legL', t, .6, 24, .16), **post('legR', t + .5, .6, 24, .16), 'hips@': (mid * .07, 0, .02 - thud * .07), 'hips': (2, -mid * 4, -c * 8), 'chest': (4 + thud * 4, mid * 5, c * 16), 'head': (-4 + thud * 5, 0, -c * 10),
+                'armL': (c * 24 - 4, 0, 0), 'armR': (-c * 24 - 4, 0, 0), 'foreL': (-14 + c * 8, 0, 0), 'foreR': (-14 - c * 8, 0, 0)}
+    animate(rig, 'walk', 1.1, walk)
     animate(rig, 'attack', .95, lambda t: {'armL': (-150 * bump(t, 0, .38, .62), 0, 0), 'armR': (-150 * bump(t, 0, .38, .62), 0, 0), 'foreL': (-20 * bump(t, .4, .58, 1), 0, 0), 'foreR': (-20 * bump(t, .4, .58, 1), 0, 0), 'chest': (-14 * bump(t, 0, .35, .5) + 34 * bump(t, .42, .58, 1), 0, 0), 'root@': (0, -.25 * bump(t, .4, .58, 1), 0)}, keys=20)
     animate(rig, 'hit', .4, lambda t: {'chest': (-10 * bump(t, 0, .3, 1), 0, 14 * bump(t, 0, .3, 1)), 'head': (0, 0, 18 * bump(t, 0, .3, 1))})
     animate(rig, 'die', 1.1, lambda t: {'root': (-86 * ease(t * 1.5 - .2), 0, 0), 'root@': (0, .3 * ease(t * 1.5 - .2), .35 * ease(t * 1.5 - .2)), 'armL': (0, 40 * ease(t), 0), 'armR': (0, -40 * ease(t), 0), 'head': (-20 * ease(t), 0, 20 * ease(t))}, keys=16)
@@ -177,8 +182,12 @@ def mammoth():
     m.box((0, .1, 1.72), (.75, .8, .07), '#d2563f', bevel=.02, bone='body', top='#ff8a5c'); [m.box((s * .4, .1, 1.5), (.06, .8, .42), '#d2563f', rot=(0, s * 14, 0), bevel=.02, bone='body', top='#ff8a5c') for s in (1, -1)]
     m.build(rig=rig, ao=.45, ao_len=.6)
     animate(rig, 'idle', 2.6, lambda t: {'t1': (wave(t) * 6, 0, wave(t, 1, .2) * 8), 't2': (wave(t, 1, .2) * 10, 0, wave(t, 1, .35) * 14), 'earL': (0, 0, wave(t, 2) * 9), 'earR': (0, 0, -wave(t, 2) * 9), 'head': (wave(t) * 3, 0, 0), 'tail': (0, 0, wave(t, 2) * 18), 'body@': (0, 0, wave(t) * .012)})
-    def walk(t): a = wave(t); return {'flL': (-a * 24, 0, 0), 'hlR': (-a * 24, 0, 0), 'flR': (a * 24, 0, 0), 'hlL': (a * 24, 0, 0), 'body': (0, a * 3, 0), 'body@': (0, 0, abs(wave(t, 1, .25)) * .05), 'head': (abs(a) * 5, 0, a * 5), 't1': (0, 0, a * 10), 't2': (0, 0, a * 16), 'earL': (0, 0, abs(a) * 14), 'earR': (0, 0, -abs(a) * 14)}
-    animate(rig, 'walk', 1.0, walk, keys=16)
+    def walk(t):
+        """Four beats: hind, fore, other hind, other fore."""
+        a, c = sin(t * 2 * pi), cos(t * 2 * pi); thud = abs(sin(t * 4 * pi + .5))
+        return {**post('hlL', t, .66, 22, .14), **post('flL', t + .75, .66, 24, .14), **post('hlR', t + .5, .66, 22, .14), **post('flR', t + .25, .66, 24, .14), 'body': (sin(t * 4 * pi) * 1.2, c * 3.5, a * 3), 'body@': (c * .04, 0, thud * .045 - .03), 'head': (thud * 6 - 3, -c * 2, a * 5),
+                't1': (thud * 5, 0, c * 9), 't2': (thud * 6, 0, cos(t * 2 * pi - .8) * 14), 'earL': (0, 0, thud * 16), 'earR': (0, 0, -thud * 16), 'tail': (0, 0, c * 16)}
+    animate(rig, 'walk', 1.0, walk)
     animate(rig, 'attack', .95, lambda t: {'body': (-22 * bump(t, 0, .35, .55), 0, 0), 'flL': (-34 * bump(t, .05, .35, .55), 0, 0), 'flR': (-34 * bump(t, .05, .35, .55), 0, 0), 'head': (-16 * bump(t, 0, .35, .5) + 26 * bump(t, .42, .58, 1), 0, 0), 't1': (-60 * bump(t, 0, .35, .6), 0, 0), 'root@': (0, -.4 * bump(t, .4, .58, 1), .12 * bump(t, .1, .35, .55))}, keys=20)
     animate(rig, 'hit', .4, lambda t: {'body': (0, 0, 7 * bump(t, 0, .3, 1)), 'head': (-14 * bump(t, 0, .3, 1), 0, 14 * bump(t, 0, .3, 1)), 't1': (-30 * bump(t, 0, .3, 1), 0, 0)})
     animate(rig, 'die', 1.1, lambda t: {'root': (0, 86 * ease(t * 1.5 - .3), 0), 'root@': (0, 0, .5 * ease(t * 1.5 - .3)), 'head': (16 * ease(t), 0, 0), 't1': (0, 0, 20 * ease(t)), 'flL': (-16 * ease(t), 0, 0), 'hlL': (12 * ease(t), 0, 0)}, keys=16)
@@ -221,7 +230,7 @@ def dragon():
     flap = lambda t, k, n=1: {'waL': (0, -wave(t, n) * 16 * k, 0), 'waR': (0, wave(t, n) * 16 * k, 0), 'wbL': (0, -wave(t, n, -.12) * 18 * k, 0), 'wbR': (0, wave(t, n, -.12) * 18 * k, 0)}
     tail = lambda t, k=1: {'t1': (0, 0, wave(t) * 8 * k), 't2': (0, 0, wave(t, 1, -.12) * 12 * k), 't3': (0, 0, wave(t, 1, -.24) * 16 * k)}
     animate(rig, 'idle', 2.8, lambda t: {**flap(t, .6), **tail(t), 'n1': (wave(t) * 4, 0, 0), 'n2': (-wave(t) * 4, 0, wave(t, 1, .2) * 6), 'head': (0, 0, wave(t, 1, .3) * 8), 'jaw': (max(0, wave(t)) * 6, 0, 0)}, keys=16)
-    animate(rig, 'walk', 1.1, lambda t: {**flap(t, .5), **tail(t, 1.2), 'legL': (-wave(t) * 26, 0, 0), 'legR': (wave(t) * 26, 0, 0), 'body': (0, wave(t) * 4, wave(t) * 4), 'body@': (0, 0, abs(wave(t, 1, .25)) * .07), 'n1': (wave(t, 2) * 3, 0, -wave(t) * 5), 'armL': (wave(t) * 10, 0, 0), 'armR': (-wave(t) * 10, 0, 0)}, keys=16)
+    animate(rig, 'walk', 1.1, lambda t: {**flap(t, .5), **tail(t, 1.2), **post('legL', t, .6, 26, .2), **post('legR', t + .5, .6, 26, .2), 'body': (2, -cos((t - .3) * 2 * pi) * 4, -cos(t * 2 * pi) * 5), 'body@': (cos((t - .3) * 2 * pi) * .07, 0, .03 - .08 * max(0, cos((t * 2 - .1) * 2 * pi)) ** 2), 'n1': (wave(t, 2) * 3, 0, -wave(t) * 5), 'armL': (wave(t) * 10, 0, 0), 'armR': (-wave(t) * 10, 0, 0)}, keys=16)
     animate(rig, 'attack', 1.0, lambda t: {'body': (-12 * bump(t, 0, .35, .5) + 14 * bump(t, .4, .58, 1), 0, 0), 'n1': (-26 * bump(t, 0, .35, .5) + 34 * bump(t, .4, .58, 1), 0, 0), 'n2': (-14 * bump(t, 0, .35, .5) + 24 * bump(t, .4, .58, 1), 0, 0), 'head': (-22 * bump(t, .4, .58, 1), 0, 0), 'jaw': (44 * bump(t, .1, .48, .7), 0, 0), 'root@': (0, -.5 * bump(t, .4, .58, 1), 0), 'waL': (0, -40 * bump(t, 0, .35, .7), 0), 'waR': (0, 40 * bump(t, 0, .35, .7), 0)}, keys=20)
     animate(rig, 'hit', .4, lambda t: {'n1': (-14 * bump(t, 0, .3, 1), 0, 10 * bump(t, 0, .3, 1)), 'head': (-12 * bump(t, 0, .3, 1), 0, 14 * bump(t, 0, .3, 1)), 'jaw': (24 * bump(t, 0, .3, 1), 0, 0)})
     animate(rig, 'die', 1.3, lambda t: {'root': (0, 78 * ease(t * 1.5 - .3), 0), 'root@': (0, 0, .4 * ease(t * 1.5 - .3)), 'n1': (30 * ease(t * 1.4), 0, 0), 'n2': (24 * ease(t * 1.4), 0, 0), 'jaw': (26 * ease(t), 0, 0), 'waL': (0, 50 * ease(t), 0), 'waR': (0, -30 * ease(t), 0)}, keys=18)

@@ -1,6 +1,6 @@
 # Prior Squad Online
 
-A 3D action RPG in the browser, in Thai and English, with ten towns, each with its own land, monsters, boss, gear and questions about one side of AI. Towns open by level and are reached through the portal west of each fountain. It is single-player; the characters marked BOT are simulated. Progress is kept in the browser under `prior-squad-rpg-v1`, apart from the 2.5D game.
+A 3D action RPG in the browser, in Thai and English, with ten towns, each with its own land, monsters, boss, gear and questions about one side of AI. Towns open by level and are reached through the portal west of each fountain. It is single-player; the characters marked BOT are simulated. Saves are kept in the browser, one entry each under `prior-squad-save:…`, apart from the 2.5D game: the game keeps one for every hero by itself, and the Save button (K) adds more or downloads one as a file. The opening screen lists them all.
 
 Play: https://nidss.github.io/prg/
 
@@ -24,7 +24,10 @@ npm run dev
 - `src/rpg/zones.ts`: how each town's land looks: plan, hills, water, colours, sky and plants
 - `src/rpg/world.ts`: builds the land, what stands on it, collisions and path finding
 - `src/rpg/game.ts`: movement, fighting, drops, quests
+- `src/rpg/models.ts`: loads the models and moves them: mixes standing, walking and running by speed, lets people strike while they run, and adds leaning, looking and swaying hair
+- `src/rpg/saves.ts`: saved games in the browser and as files; whatever is read is checked field by field
 - `src/rpg/ui.ts`: everything drawn over the scene
+- `src/rpg/cursors/`: the mouse cursors for the ground, monsters and people. Each `.svg` is also there as `.png` in 40 and 80 pixels, made with `sips -s format png`.
 - `src/rpg/autoplay.dev.ts`: development only. In the browser console, `await (await autoplay()).play(600)` plays 600 seconds of the quest line, travel included, in a few real seconds and reports levels, deaths and finished quests.
 - `src/rpg/tour.dev.ts`: development only. `await tour(['css', 'vb'], [[24, 17, 12, -3, 2, 52]])` shows towns side by side, each view given as camera position and target.
 

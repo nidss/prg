@@ -1,8 +1,9 @@
 import { ASK, CLAIMS, ITEMS, LIFE, MOBS, PEOPLE, QUESTS, RARITY, SKILLS, xpFor, type Ask, type Quest } from './data';
-import { MobUnit, Npc, type Game, type Stack } from './game';
+import { MobUnit, Npc, type Game, type Save, type Stack } from './game';
 import { ARENA, mapPicture, toMap, zone } from './world';
 import { ZONES, zoneOf } from './zones';
-import { choose, other, tr } from './lang';
+import { drop, newId, saves, toFile, type Saved } from './saves';
+import { choose, lang, other, tr } from './lang';
 import { sfx, toggleMute } from '../sfx';
 import { parseGithub } from '../state';
 
@@ -14,13 +15,21 @@ const icon = (id: string) => `assets/rpg/${ITEMS[id]?.model ?? id}.png`;
 /** An item's picture, recoloured the way its model is. */
 const pic = (id: string, alt = '') => { const t = ITEMS[id].tint; return `<img src="${icon(id)}" alt="${alt}"${t ? ` style="filter:hue-rotate(${t.hue}deg) saturate(${t.sat}) brightness(${t.light})"` : ''}>`; };
 
+const when = new Intl.DateTimeFormat(lang === 'th' ? 'th-TH' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** What to know about a save: whose, how far, where and when. */
+export const about = (s: Saved, face: string) => `<img src="${face}" alt=""><span><b>${esc(s.data.name)} <em>${tr('Level {0}', s.data.level)}</em></b><small>${zoneOf(s.data.zone ?? 'golang').name}, ${tr('quests done: {0}', Object.values(s.data.quests).filter((q) => q.done).length)}</small><small>${when.format(s.time)}${s.auto ? `, ${tr('autosave')}` : ''}</small></span>`;
+
 export class UI {
   game!: Game;
   private readonly root = $('#hud');
   private readonly names = $('#names');
   /** Pictures of faces, made by the renderer. */
   face: (who: string) => string = () => '';
+  /** Picture of the hero in a save. */
+  portrait: (s: Save) => string = () => '';
   private readonly plates = new Map<object, HTMLElement>();
+  /** Stands for the bars at the hero's feet among the plates. */
+  private readonly vitals = {};
   private open = '';
   private zoom = 1;
   private asked: Ask[] = [];
@@ -31,7 +40,7 @@ export class UI {
     this.root.innerHTML = `
       <section class="me"><button class="mug" data-do="bag" aria-label="${tr('Bag')}"><img alt=""></button><b class="lv"></b><div><h2></h2><div class="bar hp"><i></i><span></span></div><div class="bar mp"><i></i><span></span></div></div></section>
       <section class="foe" hidden><img alt=""><div><h2></h2><div class="bar hp"><i></i><span></span></div></div></section>
-      <section class="mini"><canvas width="360" height="360"></canvas><h3></h3><nav><button data-do="map" title="M">${tr('Map')}</button><button data-do="log" title="J">${tr('Quests')}</button><button data-do="help" title="H">${tr('Help')}</button><button data-do="lang" lang="${other.id}" title="${other.name}">${other.id === 'th' ? 'ไทย' : 'EN'}</button></nav></section>
+      <section class="mini"><canvas width="360" height="360"></canvas><h3></h3><nav><button data-do="map" title="M">${tr('Map')}</button><button data-do="log" title="J">${tr('Quests')}</button><button data-do="save" title="K">${tr('Save')}</button><button data-do="help" title="H">${tr('Help')}</button><button data-do="lang" lang="${other.id}" title="${other.name}">${other.id === 'th' ? 'ไทย' : 'EN'}</button></nav></section>
       <section class="track"></section>
       <section class="chat" aria-live="off"></section>
       <section class="low"><div class="skills">${BAR.map(([k, i]) => `<button class="slot skill" data-skill="${i}" style="--c:${SKILLS[i].color}"><svg viewBox="0 0 24 24" fill="currentColor">${SKILLS[i].icon}</svg><kbd>${k}</kbd><em></em><s></s></button>`).join('')}
@@ -105,6 +114,9 @@ export class UI {
     for (const n of g.npcs) { if (Math.hypot(n.pos.x - eye.x, n.pos.z - eye.z) > 55) { hide(n); continue; } show(n, n.pos.x, n.pos.y + (n.who.look.suit ? 2.15 : 1.85), n.pos.z, () => `<div class="tag npc"><b></b><span>${n.name}</span><small>${n.who.job}</small></div>`, (e) => { const k = g.mark(n.who.id), b = $('b', e); if (b.textContent !== k) { b.textContent = k; b.className = k === '…' ? 'wait' : ''; } }); }
     for (const b of g.bots) { if (Math.hypot(b.pos.x - eye.x, b.pos.z - eye.z) > 34) { hide(b); continue; } show(b, b.pos.x, b.pos.y + 2.05, b.pos.z, () => `<div class="tag bot"><span><i>BOT</i> ${b.name}</span></div>`); }
     if (g.started) show(g.me, eye.x, eye.y + (g.s.suit && g.s.suit.id !== 'suit_cloth' ? 2.15 : 1.85), eye.z, () => `<div class="tag you"><span>${esc(g.s.name)}</span></div>`);
+    if (g.started) show(this.vitals, eye.x, eye.y - 0.15, eye.z, () => '<div class="vitals"><div class="bar hp"><i></i></div><div class="bar mp"><i></i></div></div>', (e) => {
+      const t = g.stats, fill = (q: string, k: number) => { $(q + ' i', e).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`; }; fill('.hp', g.s.hp / t.hp); fill('.mp', g.s.mp / t.mp); $('.hp', e).classList.toggle('weak', g.s.hp > 0 && g.s.hp < t.hp * 0.3);
+    });
     const live = new Set<object>(g.drops);
     for (const d of g.drops) if (d.item && Math.hypot(d.pos.x - eye.x, d.pos.z - eye.z) < 20) show(d, d.pos.x, d.pos.y + 1, d.pos.z, () => `<div class="tag drop" style="color:${RARITY[d.item!.r].color}">${ITEMS[d.item!.id].name}</div>`); else hide(d);
     for (const [k, e] of this.plates) if ('item' in k && !live.has(k)) { e.remove(); this.plates.delete(k); }
@@ -130,7 +142,7 @@ export class UI {
     p.innerHTML = `<div class="box" role="dialog" aria-label="${esc(title)}">${title ? `<header><h1>${esc(title)}</h1>${close ? `<button class="x" data-do="close" aria-label="${tr('Close')}">✕</button>` : ''}</header>` : ''}${body}</div>`;
   }
   close() { if (['claim', 'fallen'].includes(this.open)) return; this.open = ''; $('.panel').hidden = true; $('.panel').className = 'panel'; $('.panel').innerHTML = ''; $('.tip').hidden = true; }
-  toggle(id: string) { if (this.stopsGame) return; if (this.open === id) return this.close(); sfx('click'); if (id === 'bag') this.bag(); if (id === 'map') this.bigMap(); if (id === 'log') this.questLog(); if (id === 'help') this.help(); if (id === 'travel') this.travel(); }
+  toggle(id: string) { if (this.stopsGame) return; if (this.open === id) return this.close(); sfx('click'); if (id === 'bag') this.bag(); if (id === 'map') this.bigMap(); if (id === 'log') this.questLog(); if (id === 'help') this.help(); if (id === 'travel') this.travel(); if (id === 'save') this.saves(); }
 
   private cell(s: Stack | null, data: string, extra = '') { return s ? `<button class="slot item" ${data} data-tip="${s.id},${s.r}" style="--r:${RARITY[s.r].color}">${pic(s.id, ITEMS[s.id].name)}${s.n > 1 ? `<u>${s.n}</u>` : ''}${extra}</button>` : `<span class="slot empty"></span>`; }
   private bagGrid() { return `<div class="grid">${this.game.s.bag.map((b, i) => this.cell(b, `data-bag="${i}"`)).join('')}</div>`; }
@@ -182,9 +194,18 @@ export class UI {
   }
   private help() {
     const key = (...k: string[]) => k.map((x) => `<kbd>${x}</kbd>`).join('');
-    this.panel('help', tr('How to play'), `<dl>${([['Move', '{0} or click the ground', key('W', 'A', 'S', 'D')], ['Look around', 'Drag with either button, wheel to zoom'], ['Fight', 'Click a monster, or {0}. {1} next target', key('Space'), key('Tab')], ['Skills', '{0} to {1}', key('1'), key('4')], ['Potions', '{0}', key('5', '6')], ['Talk', '{0} or click a person', key('F')], ['Panels', '{0} bag {1} quests {2} map', key('B'), key('J'), key('M')], ['Quests', 'Click one on the right to walk there'], ['Travel', 'Use the portal west of the fountain to reach the other nine towns']] as string[][]).map(([a, b, ...k]) => `<dt>${tr(a)}</dt><dd>${b === '{0}' ? k[0] : tr(b, ...k)}</dd>`).join('')}</dl>
-      <p>${tr('This is a single-player game. Characters marked BOT are computer-controlled.')}</p><div class="row"><button class="go" data-do="mute">${this.quiet.sound ? tr('Turn sound on') : tr('Turn sound off')}</button><button class="go dull" data-do="lang" lang="${other.id}">${other.name}</button><button class="go dull" data-do="wipe">${tr('Start over')}</button></div>`);
+    this.panel('help', tr('How to play'), `<dl>${([['Move', '{0} or click the ground', key('W', 'A', 'S', 'D')], ['Look around', 'Drag with the right button or press {0}, wheel to zoom', key('Q', 'E')], ['Fight', 'Click a monster, or {0}. {1} next target', key('Space'), key('Tab')], ['Skills', '{0} to {1}', key('1'), key('4')], ['Potions', '{0}', key('5', '6')], ['Talk', '{0} or click a person', key('F')], ['Panels', '{0} bag {1} quests {2} map {3} save', key('B'), key('J'), key('M'), key('K')], ['Quests', 'Click one on the right to walk there'], ['Travel', 'Use the portal west of the fountain to reach the other nine towns']] as string[][]).map(([a, b, ...k]) => `<dt>${tr(a)}</dt><dd>${b === '{0}' ? k[0] : tr(b, ...k)}</dd>`).join('')}</dl>
+      <p>${tr('This is a single-player game. Characters marked BOT are computer-controlled.')}</p><div class="row"><button class="go" data-do="mute">${this.quiet.sound ? tr('Turn sound on') : tr('Turn sound off')}</button><button class="go dull" data-do="lang" lang="${other.id}">${other.name}</button><button class="go dull" data-do="leave">${tr('Back to the start')}</button></div>`);
   }
+  /** Save now, over an earlier save, or to a file. */
+  private saves() {
+    const mine = saves().filter((s) => !s.auto && s.hero === this.game.hero);
+    this.panel('save', tr('Save'), `<div class="row"><button class="go" data-do="keep">${tr('Save now')}</button><button class="go dull" data-do="file">${tr('Download as a file')}</button><button class="go dull" data-do="leave">${tr('Back to the start')}</button></div>
+      ${mine.length ? `<ul class="saves">${mine.map((s) => `<li><div class="one">${about(s, this.portrait(s.data))}</div><button class="go dull" data-over="${s.id}">${tr('Save over')}</button><button class="x" data-drop="${s.id}" aria-label="${tr('Delete')}">✕</button></li>`).join('')}</ul>` : ''}
+      <p><small>${tr('Saves stay in this browser on this device. The game also saves by itself while you play. When you come back you can choose which one to play.')}</small></p>`);
+  }
+  private kept(ok: boolean) { sfx(ok ? 'coin' : 'no'); this.saves(); this.toast(ok ? tr('Saved') : tr('Could not save: this browser has no room or does not allow it. Download a file instead.'), ok ? 'good' : 'bad'); }
+  private sure(title: string, text: string, yes: string, data: string) { this.panel('sure', title, `<p>${text}</p><div class="row"><button class="go bad" ${data}>${yes}</button><button class="go dull" data-do="save">${tr('Cancel')}</button></div>`); }
 
   // --- talking --------------------------------------------------------------------------------------------------------
   private npc: Npc | null = null;
@@ -249,15 +270,20 @@ export class UI {
     if (d.repo) return this.repo(q(d.repo));
     if (el.classList.contains('hint')) { const n = g.near(); if (n) g.talk(n); else g.gate(); return; }
     if (el.classList.contains('hit')) return g.attack();
+    if (d.over) return this.sure(tr('Save over this one?'), tr('The older save is replaced by the game as it is now.'), tr('Save over'), `data-over2="${esc(d.over)}"`);
+    if (d.over2) return this.kept(g.save(d.over2));
+    if (d.drop) return this.sure(tr('Delete this save?'), tr('This cannot be undone.'), tr('Delete'), `data-drop2="${esc(d.drop)}"`);
+    if (d.drop2) { drop(d.drop2); sfx('click'); return this.saves(); }
     switch (d.do) {
+      case 'keep': return this.kept(g.save(newId()));
+      case 'file': g.save(); sfx('click'); return toFile(g.s);
+      case 'leave': if (!g.save()) return this.kept(false); return location.reload();
       case 'close': return this.close();
       case 'back': return this.dialog(this.npc!);
       case 'shop': sfx('click'); return this.shop();
       case 'gate': return g.gate();
       case 'mute': this.quiet.sound = toggleMute(); return this.help();
-      case 'wipe': return this.panel('sure', tr('Start over?'), `<p>${tr('This deletes your character, items and quests on this device.')}</p><div class="row"><button class="go bad" data-do="wipe2">${tr('Delete and restart')}</button><button class="go dull" data-do="close">${tr('Keep playing')}</button></div>`);
-      case 'wipe2': g.started = false; localStorage.removeItem('prior-squad-rpg-v1'); return location.reload();
-      case 'lang': if (g.started) g.save(); choose(other.id); return location.reload();
+      case 'lang': if (g.started) { g.save(); sessionStorage.setItem('resume', g.own); } choose(other.id); return location.reload();
       case 'wake': this.open = ''; this.close(); return g.wake();
       default: if (d.do) this.toggle(d.do);
     }
