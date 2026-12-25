@@ -1,10 +1,16 @@
 # Prior Squad Online
 
+Play:
+
+* 2.5D - https://nidss.github.io/prg/classic.html
+* 3D - https://nidss.github.io/prg/
+* Unity - https://nidss.github.io/prg/unity/
+
+## The 3D game
+
 A 3D action RPG in the browser, in Thai and English, with ten towns, each with its own land, monsters, boss, gear and questions about one side of AI. Towns open by level and are reached through the portal in each town. A hero starts as a swordsman, fighter, witch, shadow, archer or plain newcomer, each with an outfit, a weapon, four skills and a trait of their own; anyone can wear and wield everything later. A Home Link, sold in every shop and dropped by monsters, takes a hero back to town. It is single-player; the characters marked BOT are simulated. Saves are kept in the browser, one entry each under `prior-squad-save:…`, apart from the 2.5D game: the game keeps one for every hero by itself, and the Save button (K) adds more or downloads one as a file. The opening screen lists them all.
 
-Play: https://nidss.github.io/prg/
-
-A second version made with Unity, for computers with a browser that has WebGL 2: https://nidss.github.io/prg/unity/. Its project is in `unity/`, see `unity/README.md`; the built page is in `public/unity/` and is copied to the site as it is. Its saves are its own.
+The Unity version is for computers with a browser that has WebGL 2. Its project is in `unity/`, see `unity/README.md`; the built page is in `public/unity/` and is copied to the site as it is. Its saves are its own.
 
 The game's Help panel (H) lists the controls. The page is `index.html`; `public/rpg.html` forwards the game's earlier address to it.
 
@@ -54,7 +60,7 @@ They write `public/models/*.glb` for the game and `tools/blender/files/*.blend` 
 
 ## Prior Enhancement Squad, the 2.5D game
 
-The earlier game, `classic.html`: https://nidss.github.io/prg/classic.html
+The earlier game, `classic.html`.
 
 A 2.5D browser game about coding quests. Walk across a large world map, enter one of ten language towns, and beat each monster by sending a GitHub repository link. There are 82 quests: ten in Golang and eight in each other town.
 
