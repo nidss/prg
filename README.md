@@ -4,6 +4,8 @@ A 3D action RPG in the browser, in Thai and English, with ten towns, each with i
 
 Play: https://nidss.github.io/prg/
 
+A second version made with Unity, for computers with a browser that has WebGL 2: https://nidss.github.io/prg/unity/. Its project is in `unity/`, see `unity/README.md`; the built page is in `public/unity/` and is copied to the site as it is. Its saves are its own.
+
 The game's Help panel (H) lists the controls. The page is `index.html`; `public/rpg.html` forwards the game's earlier address to it.
 
 ## Development

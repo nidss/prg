@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI Quest</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #141b26; color: #e9eef5; font: 16px/1.5 system-ui, sans-serif; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; touch-action: none; }
+#load { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; background: radial-gradient(circle at 50% 40%, #26364c, #141b26 70%); transition: opacity .6s; }
+#load.done { opacity: 0; pointer-events: none; }
+h1 { margin: 0; font-size: 48px; letter-spacing: 1px; color: #ffd36b; }
+#bar { width: min(340px, 70vw); height: 10px; border-radius: 9px; background: #0005; border: 1px solid #ffffff2a; overflow: hidden; }
+#bar i { display: block; height: 100%; width: 0; background: #8fe8ff; border-radius: 9px; transition: width .25s; }
+#say { min-height: 3em; max-width: 36em; opacity: .85; white-space: pre-line; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0"></canvas>
+<div id="load"><h1>AI Quest</h1><div id="bar" role="progressbar" aria-label="กำลังโหลด"><i></i></div><div id="say">กำลังโหลดเกม...
+Loading the game...</div></div>
+<script src="Build/3fbe36dc97562330d91b10750b74c84e.loader.js"></script>
+<script>
+const canvas = document.getElementById('game'), load = document.getElementById('load'), bar = document.querySelector('#bar i'), say = document.getElementById('say');
+const stop = text => { load.classList.remove('done'); document.getElementById('bar').hidden = true; say.textContent = text; };
+const fail = e => stop('เปิดเกมไม่สำเร็จ ลองโหลดหน้าใหม่\nThe game could not start. Try loading the page again.' + (e ? '\n' + e : ''));
+// The program is the first third of the bar, the first town the rest. The game calls these.
+window.page = { say: k => { bar.style.width = 35 + 65 * k + '%'; }, ready: () => { load.classList.add('done'); canvas.focus(); }, fail: () => fail() };
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+// The game would swallow this key, and then the browser would never say what was pasted.
+window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.code === 'KeyV') e.stopImmediatePropagation(); }, true);
+document.addEventListener('paste', e => { window.game.SendMessage?.('Main', 'Paste', e.clipboardData.getData('text')); });
+if (!document.createElement('canvas').getContext('webgl2')) stop('เบราว์เซอร์นี้เปิดเกมไม่ได้ ต้องมี WebGL 2\nThis browser cannot run the game: it needs WebGL 2.');
+else createUnityInstance(canvas, {
+  dataUrl: 'Build/892ba41062e147918999c859c1351759.data.unityweb', frameworkUrl: 'Build/0677cbd610befba67c5abd39d0a50619.framework.js.unityweb', codeUrl: 'Build/f2b30368315a09135838dd4b705e4b63.wasm.unityweb',
+  streamingAssetsUrl: 'StreamingAssets', companyName: "nidss", productName: "AI Quest", productVersion: "1.0",
+  autoSyncPersistentDataPath: true, matchWebGLToCanvasSize: true, devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+  showBanner: (text, type) => { if (type === 'error') stop(text); else console.warn(text); }
+}, p => { bar.style.width = 35 * p + '%'; }).then(game => { window.game = game; }).catch(fail);
+</script>
+</body>
+</html>

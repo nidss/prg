@@ -1,0 +1,13 @@
+game/Library/
+game/Logs/
+game/Temp/
+game/Obj/
+game/UserSettings/
+game/Build*/
+*.slnx
+*.csproj
+__pycache__/
+build/
+game/Data/
+game/ProjectSettings/PackageManager.policy
+.DS_Store

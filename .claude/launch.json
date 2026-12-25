@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "game", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5178 }
+    { "name": "game", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5178 },
+    { "name": "unity-web", "runtimeExecutable": "python3", "runtimeArgs": ["unity/tools/serve.py"], "port": 5179, "url": "http://test.localhost:5179" }
   ]
 }
