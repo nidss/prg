@@ -1,0 +1,10 @@
+# made by tools/prepare.py
+PriorSquad/Raw/
+PriorSquad/Binaries/
+PriorSquad/DerivedDataCache/
+PriorSquad/Intermediate/
+PriorSquad/Saved/
+build/
+.DS_Store
+PriorSquad/Content/Collections/
+PriorSquad/Content/Developers/

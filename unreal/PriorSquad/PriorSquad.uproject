@@ -1,0 +1,17 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.9",
+	"Category": "Games",
+	"Description": "Prior Squad Quest: one town, one hero, one monster",
+	"DisableEnginePluginsByDefault": true,
+	"Modules": [ { "Name": "PriorSquad", "Type": "Runtime", "LoadingPhase": "Default" } ],
+	"Plugins": [
+		{ "Name": "Cascade", "Enabled": true },
+		{ "Name": "WasmDeviceProfileSelector", "Enabled": true, "PlatformAllowList": [ "Wasm" ] },
+		{ "Name": "AnimationData", "Enabled": true, "TargetAllowList": [ "Editor" ] },
+		{ "Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": [ "Editor" ] },
+		{ "Name": "EditorScriptingUtilities", "Enabled": true, "TargetAllowList": [ "Editor" ] },
+		{ "Name": "Interchange", "Enabled": true, "TargetAllowList": [ "Editor" ] },
+		{ "Name": "InterchangeEditor", "Enabled": true, "TargetAllowList": [ "Editor" ] }
+	]
+}
