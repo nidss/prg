@@ -5,6 +5,7 @@ Play:
 * 2.5D - https://nidss.github.io/prg/classic.html
 * 3D - https://nidss.github.io/prg/
 * Unity - https://nidss.github.io/prg/unity/
+* Unreal - https://nidss.github.io/prg/unreal/ (one town; needs a desktop browser with WebGPU)
 
 ## The 3D game
 

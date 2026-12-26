@@ -1,0 +1,157 @@
+[
+ {
+  "url": "Engine/Config/StagedBuild_PriorSquad.ini",
+  "size": 3,
+  "sha1": "57218c316b6921e2cd61027a2387edc31a2d9471",
+  "br": 0
+ },
+ {
+  "url": "Engine/Content/Renderer/TessellationTable.bin",
+  "size": 259568,
+  "sha1": "3a3402ca2d3531ab8352c818ea1181288bd78c72",
+  "br": 123020,
+  "gz": true,
+  "parts": [
+   {
+    "url": "parts/27a06ba0e98cb7f2.bin",
+    "size": 123020,
+    "sha1": "27a06ba0e98cb7f29ef7b8236c75e998aa7c4825"
+   }
+  ]
+ },
+ {
+  "url": "Engine/GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin",
+  "size": 776180,
+  "sha1": "86df67f6a950e9853eebd85169b5b56fa6a74070",
+  "br": 130008,
+  "tier": "deferred",
+  "gz": true,
+  "parts": [
+   {
+    "url": "parts/d9580b6f3d398044.bin",
+    "size": 130008,
+    "sha1": "d9580b6f3d398044c1e4411c30bc4574defee359"
+   }
+  ]
+ },
+ {
+  "url": "PriorSquad/Binaries/Wasm/PriorSquad-Wasm-Shipping.js",
+  "size": 278089,
+  "sha1": "cefdfc9d128abd0af9a5ea3e5fefa11c90a0014f",
+  "br": 0
+ },
+ {
+  "url": "PriorSquad/Binaries/Wasm/PriorSquad-Wasm-Shipping.wasm",
+  "size": 78073277,
+  "sha1": "58e539170c1cee6b573a34bc96747976070954da",
+  "br": 22882283,
+  "code": "7cc49deaff843c7575e0f154bdd7e506ed634295",
+  "gz": true,
+  "parts": [
+   {
+    "url": "parts/85175dce7f0b3622.bin",
+    "size": 22882283,
+    "sha1": "85175dce7f0b36227db798f71434756df195e020"
+   }
+  ]
+ },
+ {
+  "url": "PriorSquad/Content/Paks/PriorSquad-Wasm.pak",
+  "size": 5936292,
+  "sha1": "bb4c38d7b1a79c79cf22ec6f52393d7355252bff",
+  "br": 5367420,
+  "gz": true,
+  "parts": [
+   {
+    "url": "parts/94d3a2303f3c7ec2.bin",
+    "size": 5367420,
+    "sha1": "94d3a2303f3c7ec20ebc477c696afa45c3760405"
+   }
+  ]
+ },
+ {
+  "url": "PriorSquad/Content/Paks/PriorSquad-Wasm.ucas",
+  "size": 64623920,
+  "sha1": "72885e45773b79a6a6f6a0110207b45ef37c81de",
+  "br": 64623920,
+  "parts": [
+   {
+    "url": "parts/db9afc69684a7717.bin",
+    "size": 25165824,
+    "sha1": "db9afc69684a771777dcc2e8708fe9a9f969f5dc"
+   },
+   {
+    "url": "parts/3e4d889f5cfe178c.bin",
+    "size": 25165824,
+    "sha1": "3e4d889f5cfe178c9caa4ea652c4a946ad66ad73"
+   },
+   {
+    "url": "parts/1d709a3f1557e542.bin",
+    "size": 14292272,
+    "sha1": "1d709a3f1557e542e89a0f78228fc8ae12fdb621"
+   }
+  ]
+ },
+ {
+  "url": "PriorSquad/Content/Paks/PriorSquad-Wasm.utoc",
+  "size": 129605,
+  "sha1": "3c641b9f8a701bb0db46ba6c89aac1d3eb78ee4f",
+  "br": 0
+ },
+ {
+  "url": "PriorSquad/Content/Paks/global.ucas",
+  "size": 16,
+  "sha1": "e129f27c5103bc5cc44bcdf0a15e160d445066ff",
+  "br": 0
+ },
+ {
+  "url": "PriorSquad/Content/Paks/global.utoc",
+  "size": 206,
+  "sha1": "feefe947075479c18ecefc4229e5e36a5e043313",
+  "br": 0
+ },
+ {
+  "url": "PriorSquad/Content/ShaderArchive-Global-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.ushaderbytecode",
+  "size": 5374343,
+  "sha1": "441007cd3389213d2148ed696abfca2036370ca9",
+  "br": 4458947,
+  "tier": "deferred",
+  "gz": true,
+  "parts": [
+   {
+    "url": "parts/e6c69ef5f7238aad.bin",
+    "size": 4458947,
+    "sha1": "e6c69ef5f7238aad2d4aacfe2cbd6a488060dbbf"
+   }
+  ]
+ },
+ {
+  "url": "PriorSquad/Content/ShaderArchive-PriorSquad-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.ushaderbytecode",
+  "size": 1665121,
+  "sha1": "4d3853f8b2fbcec805b0133ec35ebaceae0633d4",
+  "br": 1314020,
+  "tier": "deferred",
+  "gz": true,
+  "parts": [
+   {
+    "url": "parts/e00dc4f16b48c978.bin",
+    "size": 1314020,
+    "sha1": "e00dc4f16b48c9783666536dfaf003cbbe46a83b"
+   }
+  ]
+ },
+ {
+  "url": "PriorSquad/Content/ShaderTypeInfo-Global-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.stinfo",
+  "size": 21452,
+  "sha1": "69c57351ca05b52b3a5c5c3acd312a4e51ef7dba",
+  "br": 0,
+  "tier": "deferred"
+ },
+ {
+  "url": "PriorSquad/Content/ShaderTypeInfo-PriorSquad-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.stinfo",
+  "size": 6792,
+  "sha1": "8346d1770916254c735fff060a8d2402678a2f64",
+  "br": 0,
+  "tier": "deferred"
+ }
+]

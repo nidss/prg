@@ -116,20 +116,29 @@ bool ATown::Meet(const FVector& From, const FVector& Along, FVector& At) const
 	return false;
 }
 
+// A browser has no Nanite: there the many plants go in groups that are skipped when out of sight, and end nearer.
+#if PLATFORM_WASM
+using FMany = UHierarchicalInstancedStaticMeshComponent;
+static constexpr bool Web = true;
+#else
+using FMany = UInstancedStaticMeshComponent;
+static constexpr bool Web = false;
+#endif
+
 void ATown::Stand(const FString& Name, const TArray<FTransform>& Where)
 {
 	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Town/%s.%s"), *Name, *Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	const bool Wild = !Mesh;
 	if (Wild) Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Nature/%s.%s"), *Name, *Name));
 	if (!Mesh) { UE_LOG(LogTemp, Error, TEXT("TOWN no model %s"), *Name); return; }
-	UInstancedStaticMeshComponent* C = Part<UInstancedStaticMeshComponent>(this, Base);
+	FMany* C = Part<FMany>(this, Base);
 	C->SetStaticMesh(Mesh);
 	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	if (Wild) C->WorldPositionOffsetDisableDistance = 5000;
 	const FVector Half = Mesh->GetBounds().BoxExtent;
 	if (!Wild && Half.Z > 120 && FMath::Max(Half.X, Half.Y) > 120) { C->SetCollisionEnabled(ECollisionEnabled::QueryOnly); C->SetCollisionResponseToAllChannels(ECR_Ignore); C->SetCollisionResponseToChannel(ECC_Camera, ECR_Block); } // walls hold the camera back
 	const bool Small = Name.StartsWith(TEXT("grass")) || Name.StartsWith(TEXT("flower")) || Name.StartsWith(TEXT("pebble")) || Name.StartsWith(TEXT("clover")) || Name == TEXT("fern") || Name == TEXT("plant") || Name == TEXT("mushroom");
-	if (Small) { C->SetCastShadow(false); C->bAffectDistanceFieldLighting = false; C->SetVisibleInRayTracing(false); C->SetCullDistances(6500, 10500); C->WorldPositionOffsetDisableDistance = 2600; }
+	if (Small) { C->SetCastShadow(false); C->bAffectDistanceFieldLighting = false; C->SetVisibleInRayTracing(false); C->SetCullDistances(Web ? 3500 : 6500, Web ? 5500 : 10500); C->WorldPositionOffsetDisableDistance = 2600; }
 	C->AddInstances(Where, false, true);
 	C->RegisterComponent();
 }
@@ -189,7 +198,7 @@ void ATown::Sky()
 {
 	UDirectionalLightComponent* Sun = Part<UDirectionalLightComponent>(this, Base);
 	Sun->SetWorldRotation(FRotator(-40, -124, 0));
-	Sun->SetIntensity(9); Sun->SetLightColor(FLinearColor(1, .93f, .82f)); Sun->SetAtmosphereSunLight(true); Sun->LightSourceAngle = 1.2f; Sun->DynamicShadowDistanceMovableLight = 22000;
+	Sun->SetIntensity(9); Sun->SetLightColor(FLinearColor(1, .93f, .82f)); Sun->SetAtmosphereSunLight(true); Sun->LightSourceAngle = 1.2f; Sun->DynamicShadowDistanceMovableLight = Web ? 9000 : 22000;
 	Sun->RegisterComponent();
 	Part<USkyAtmosphereComponent>(this, Base)->RegisterComponent();
 	USkyLightComponent* Fill = Part<USkyLightComponent>(this, Base);

@@ -187,6 +187,8 @@ for f, folder, name in (q for q in ((f'town-{TOWN}', 'Town', 'Thing'), (f'nature
     for path in lib.list_assets('/Game/' + folder):
         a = unreal.load_asset(path)
         if isinstance(a, unreal.StaticMesh):
+            if folder == 'Town':   # without Nanite, in a browser, the small parts of a house must not be simplified away
+                s = a.get_editor_property('nanite_settings'); s.set_editor_property('fallback_target', unreal.NaniteFallbackTarget.PERCENT_TRIANGLES); s.set_editor_property('fallback_percent_triangles', 1.0); unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(a, s, True)
             for i, q in enumerate(a.static_materials): s = str(q.material_slot_name); a.set_material(i, kit(re.sub(r'\.\d+$|_\d{3}$', '', s)) if s.startswith('kit_') else skin)
             b = a.get_bounds().box_extent; print('IMPORT', f, a.get_name(), [round(v * 2) for v in (b.x, b.y, b.z)], a.get_num_triangles(0))
         elif isinstance(a, unreal.SkeletalMesh):

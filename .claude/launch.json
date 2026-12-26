@@ -4,6 +4,7 @@
     { "name": "game", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5178 },
     { "name": "unity-web", "runtimeExecutable": "python3", "runtimeArgs": ["unity/tools/serve.py"], "port": 5179, "url": "http://test.localhost:5179" },
     { "name": "unreal-web", "runtimeExecutable": "python3", "runtimeArgs": ["unreal/build/web-Development/serve.py", "--root", "unreal/build/web-Development/Wasm", "--port", "5181"], "port": 5181 },
+    { "name": "site", "runtimeExecutable": "python3", "runtimeArgs": ["-m", "http.server", "5183", "--directory", "dist"], "port": 5183 },
     { "name": "unreal-web-shipping", "runtimeExecutable": "python3", "runtimeArgs": ["unreal/build/web-Shipping/serve.py", "--root", "unreal/build/web-Shipping/Wasm", "--port", "5182"], "port": 5182 }
   ]
 }

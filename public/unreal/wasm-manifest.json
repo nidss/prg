@@ -1,0 +1,14 @@
+[
+  {"path": "/Engine/Config/StagedBuild_PriorSquad.ini", "url": "Engine/Config/StagedBuild_PriorSquad.ini", "size": 3, "sha1": "57218c316b6921e2cd61027a2387edc31a2d9471"},
+  {"path": "/Engine/Content/Renderer/TessellationTable.bin", "url": "Engine/Content/Renderer/TessellationTable.bin", "size": 259568, "sha1": "3a3402ca2d3531ab8352c818ea1181288bd78c72"},
+  {"path": "/Engine/GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin", "url": "Engine/GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin", "size": 776180, "sha1": "86df67f6a950e9853eebd85169b5b56fa6a74070", "tier": "deferred"},
+  {"path": "/PriorSquad/Content/Paks/PriorSquad-Wasm.pak", "url": "PriorSquad/Content/Paks/PriorSquad-Wasm.pak", "size": 5936292, "sha1": "bb4c38d7b1a79c79cf22ec6f52393d7355252bff"},
+  {"path": "/PriorSquad/Content/Paks/PriorSquad-Wasm.ucas", "url": "PriorSquad/Content/Paks/PriorSquad-Wasm.ucas", "size": 64623920, "sha1": "72885e45773b79a6a6f6a0110207b45ef37c81de"},
+  {"path": "/PriorSquad/Content/Paks/PriorSquad-Wasm.utoc", "url": "PriorSquad/Content/Paks/PriorSquad-Wasm.utoc", "size": 129605, "sha1": "3c641b9f8a701bb0db46ba6c89aac1d3eb78ee4f"},
+  {"path": "/PriorSquad/Content/Paks/global.ucas", "url": "PriorSquad/Content/Paks/global.ucas", "size": 16, "sha1": "e129f27c5103bc5cc44bcdf0a15e160d445066ff"},
+  {"path": "/PriorSquad/Content/Paks/global.utoc", "url": "PriorSquad/Content/Paks/global.utoc", "size": 206, "sha1": "feefe947075479c18ecefc4229e5e36a5e043313"},
+  {"path": "/PriorSquad/Content/ShaderArchive-Global-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.ushaderbytecode", "url": "PriorSquad/Content/ShaderArchive-Global-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.ushaderbytecode", "size": 5374343, "sha1": "441007cd3389213d2148ed696abfca2036370ca9", "tier": "deferred"},
+  {"path": "/PriorSquad/Content/ShaderArchive-PriorSquad-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.ushaderbytecode", "url": "PriorSquad/Content/ShaderArchive-PriorSquad-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.ushaderbytecode", "size": 1665121, "sha1": "4d3853f8b2fbcec805b0133ec35ebaceae0633d4", "tier": "deferred"},
+  {"path": "/PriorSquad/Content/ShaderTypeInfo-Global-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.stinfo", "url": "PriorSquad/Content/ShaderTypeInfo-Global-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.stinfo", "size": 21452, "sha1": "69c57351ca05b52b3a5c5c3acd312a4e51ef7dba", "tier": "deferred"},
+  {"path": "/PriorSquad/Content/ShaderTypeInfo-PriorSquad-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.stinfo", "url": "PriorSquad/Content/ShaderTypeInfo-PriorSquad-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.stinfo", "size": 6792, "sha1": "8346d1770916254c735fff060a8d2402678a2f64", "tier": "deferred"}
+]
