@@ -26,13 +26,18 @@ Shader "Game/Water"
                 if (_Kind > .5 && _Kind < 1.5)   // a dark crust that cracks open
                 {
                     float2 l = p * float2(.62, 1.15) - float2(_Time.y * .16, 0); float d = N(p * 5) * .12, k = abs(N(l + _Time.y * .03) + N(l * 2.3 - _Time.y * .03) * .5 - .75 + d - .06), hot = smoothstep(.2, .0, k), rim = smoothstep(-.9, .5, s + d * 4);
-                    half3 crust = _Shallow.rgb * .05 * (.5 + N(p * 7) * .9), c0 = lerp(crust, _Shallow.rgb * .9, smoothstep(.32, .12, k)); c0 = lerp(c0, _Deep.rgb * 1.3, hot); c0 = lerp(c0, _Foam.rgb * 1.5, smoothstep(.05, .0, k)); c0 = lerp(c0, _Deep.rgb * 1.5, rim * .7); return half4(Fogged(c0, i.cs), smoothstep(1.7, 1.1, s));
+                    half3 crust = _Shallow.rgb * .05 * (.5 + N(p * 7) * .9), c0 = lerp(crust, _Shallow.rgb * .9, smoothstep(.32, .12, k)); c0 = lerp(c0, _Deep.rgb * 1.3, hot); c0 = lerp(c0, _Foam.rgb * 1.5, smoothstep(.05, .0, k)); c0 = lerp(c0, _Deep.rgb * 1.5, rim * .7); return half4(Fogged(c0, i.cs, i.ws), smoothstep(1.7, 1.1, s));
                 }
                 float e = .1, h = H(p); float3 n = normalize(float3(h - H(p + float2(e, 0)), e * 7, h - H(p + float2(0, e)))), v = GetWorldSpaceNormalizeViewDir(i.ws); Light sun = GetMainLight(TransformWorldToShadowCoord(i.ws)); half shade = .35 + .65 * sun.shadowAttenuation;
                 half deep = smoothstep(.4, -3.4, s); half3 c = lerp(_Shallow.rgb, _Deep.rgb, deep); c = c * (sun.color * .3 * shade + SampleSH(half3(0, 1, 0)) * .55);
                 float crack = 0; if (_Kind > 1.5) { crack = max(smoothstep(.03, .0, min(abs(N(p * .55) - .5), abs(N(p * .8 + 9) - .5))) * .7, smoothstep(.5, .85, N(p * .3 + 4) * .7 + N(p * 2.1) * .3) * .6); c = lerp(c, _Foam.rgb * (sun.color * .3 * shade + .3), crack); } half f = .03 + (_Kind > 1.5 ? .45 : .9) * pow(1 - saturate(dot(n, v)), 5); half3 r = GlossyEnvironmentReflection(reflect(-v, n), .08, 1); c = lerp(c, r, saturate(f)); c += sun.color * sun.shadowAttenuation * pow(saturate(dot(n, normalize(v + sun.direction))), 380) * 2.4;
+                if (_Kind < .5)   // light that dances on the bottom, and glints on the waves
+                {
+                    half2 q = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, p * .11 + _Time.y * float2(.012, .02)).gb, u = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, p * .083 + .4 - _Time.y * float2(.017, .009)).gb; half web = 1 - abs(q.x - u.x) * 5; c += _Shallow.rgb * sun.color * sun.shadowAttenuation * pow(saturate(web), 5) * (1 - deep) * .32;
+                    float3 n2 = normalize(n + float3(q.y - .5, 0, u.y - .5) * .9); c += sun.color * sun.shadowAttenuation * pow(saturate(dot(n2, normalize(v + sun.direction))), 260) * 1.6;
+                }
                 float foam = smoothstep(.0, .55, s + h * 1.2 - .25 + .18 * sin(s * 7 - _Time.y * 1.7) * (_Kind < .5)); foam *= smoothstep(1.3, .4, s) ; half a = lerp(.62, .94, deep); c = lerp(c, _Foam.rgb * (sun.color * .4 * shade + .35), foam * .62); a = max(a, foam * .7); if (_Kind > 1.5) a = .97; a *= smoothstep(1.6, .7, s);
-                return half4(Fogged(c, i.cs), a);
+                return half4(Fogged(c, i.cs, i.ws), a);
             }
             ENDHLSL
         }

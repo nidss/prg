@@ -12,7 +12,7 @@ public static class Photo
         if (!cam) { cam = new GameObject("Photo").AddComponent<Camera>(); cam.enabled = false; cam.clearFlags = CameraClearFlags.SolidColor; cam.nearClipPlane = .05f; cam.farClipPlane = 40; cam.gameObject.AddComponent<UniversalAdditionalCameraData>().renderShadows = false; }
         foreach (var r in g.GetComponentsInChildren<Renderer>()) r.sharedMaterial = Resources.Load<Material>("Materials/body");
         var q = Quaternion.Euler(pitch, yaw, 0); cam.transform.SetPositionAndRotation(Room + at - q * Vector3.forward * dist, q); cam.fieldOfView = fov; cam.backgroundColor = back; var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4, name = key }; rt.Create();
-        var sun = RenderSettings.sun.transform; var was = sun.rotation; sun.rotation = Quaternion.Euler(Light.Sun); bool fog = RenderSettings.fog; RenderSettings.fog = false; cam.targetTexture = rt; cam.Render(); cam.targetTexture = null; RenderSettings.fog = fog; sun.rotation = was; g.SetActive(false); Object.Destroy(g); return done[key] = rt;
+        var sun = RenderSettings.sun.transform; var was = sun.rotation; sun.rotation = Quaternion.Euler(Light.Sun); bool fog = RenderSettings.fog; RenderSettings.fog = false; Light.Weather(false); cam.targetTexture = rt; cam.Render(); cam.targetTexture = null; Light.Weather(true); RenderSettings.fog = fog; sun.rotation = was; g.SetActive(false); Object.Destroy(g); return done[key] = rt;
     }
     static GameObject Stand(Guise who, string clip, float t, string weapon = null)
     {

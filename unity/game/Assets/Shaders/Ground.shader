@@ -45,7 +45,7 @@ Shader "Game/Ground"
                 float2 p = i.ws.xz, uv = float2((p.x + 115) / 230, (p.y + 122) / 282); half4 m = SAMPLE_TEXTURE2D(_Mask, sampler_Mask, uv); half3 soil = SAMPLE_TEXTURE2D(_Soil, sampler_Soil, uv).rgb;
                 half4 g = Twice(p, _Floor, 1.7), s = Twice(p, 17, 2.3), a = Twice(p, 18, 1.9); float shore = (m.g - .5) * 8, kerb = (m.a - .5) * 2;
                 half path = smoothstep(.25, .75, m.r + (s.z - .5) * .9 - (g.z - .5) * .5), bank = smoothstep(2.6, 1.7, shore + (g.z - .5) * 2.2), dirt = max(path, bank), wet = smoothstep(1.1, .1, shore);
-                half4 q = lerp(lerp(g, s, path), a, bank); soil = lerp(soil, dot(soil, .333), _Grey); half3 c = soil * lerp(lerp(pow(abs(_Lawn.rgb), 2.2), 1, dirt), half3(.8, .76, .7), bank) * (.42 + q.z * 1.16); half r = lerp(lerp(.93, .9, dirt), .34, wet); c *= 1 - wet * .38; half3 bump = half3(q.xy * lerp(1.0, .75, dirt), 0); half3 glow = _Heat.rgb * smoothstep(2.4, .3, shore) * (.5 + g.z);
+                half4 q = lerp(lerp(g, s, path), a, bank); soil = lerp(soil, dot(soil, .333), _Grey); half3 c = soil * lerp(lerp(pow(abs(_Lawn.rgb), 2.2), 1, dirt), half3(.8, .76, .7), bank) * (.42 + q.z * 1.16); half r = lerp(lerp(.93, .9, dirt), .34, wet); c *= 1 - wet * .38; if (_Floor > 15.5 && _Floor < 16.5) c *= lerp(lerp(.86, 1.14, Gust(p)), 1, dirt); half3 bump = half3(q.xy * lerp(1.0, .75, dirt), 0); half3 glow = _Heat.rgb * smoothstep(2.4, .3, shore) * (.5 + g.z);
                 float steep = smoothstep(.86, .7, i.n.y); if (steep > 0) { half3 n2 = i.n; half2 w = AllSides(i.ws / 1.9, n2, 7, 1); c = lerp(c, pow(abs(_Cliff.rgb), 2.2) * (.4 + w.x * 1.2), steep); }
                 if (m.b > .02) { half4 t = Pattern(p / 3.1 + .2, 7); half on = saturate(smoothstep(.2, .6, m.b + (t.z - .5) * 1.2)); c = lerp(c, pow(abs(_Ruin.rgb), 2.2) * (.3 + t.z * 1.35), on); bump = lerp(bump, half3((t.xy * 2 - 1) * 1.2, 0), on); r = lerp(r, .82, on); }
                 float w = max(.02, fwidth(kerb)), on = smoothstep(w, -w, kerb);
@@ -54,7 +54,7 @@ Shader "Game/Ground"
                     half4 t; float edge = smoothstep(-.32 - w, -.32 + w, kerb); half3 q3 = half3(1, .5, 0); if (_Paving < .5) t = Pattern(p / 2.4, 19); else { q3 = Tile(p); t = _Paving < 1.5 ? Pattern(p / 1.1, 6) : _Paving < 2.5 ? Pattern(p / 1.9, 7) : _Paving < 3.5 ? Pattern(p.yx / 1.2, 8) : Pattern(p / 1.5, 6); t.z = lerp(.5, t.z, _Paving < 2.5 && _Paving > 1.5 ? .5 : .8); t.xy = lerp(.5, t.xy, .55); } half3 slab = pow(abs(_Stone.rgb), 2.2) * lerp((_Paving < .5 ? half3(1.04, 1.1, 1.2) : 1) * (.46 + t.z * 1.3) * (.8 + q3.y * .42) * lerp(.36, 1, q3.x), 1.3, edge); half line_ = smoothstep(.045 + w, .03, abs(kerb + .4));
                     c = lerp(c, slab, on); bump = lerp(bump, half3((t.xy * 2 - 1) * (1 - edge) * .9, 0), on); r = lerp(r, .62 + (t.w - .5) * .4, on); glow = pow(abs(_Neon.rgb), 2.2) * (line_ * .9 + q3.z * .42 * (1 - edge) * smoothstep(-.5, -.9, kerb)) * on;
                 }
-                half3 n = normalize(i.n + half3(bump.x, 0, bump.y)); half3 o = LightUp(i.ws, i.cs, n, c, r, 0, saturate(.7 + q.z * .6), glow, 17, normalize(i.n)); return half4(Fogged(o, i.cs), 1);
+                half3 n = normalize(i.n + half3(bump.x, 0, bump.y)); half3 o = LightUp(i.ws, i.cs, n, c, r, 0, saturate(.7 + q.z * .6), glow, 17, normalize(i.n)); return half4(Fogged(o, i.cs, i.ws), 1);
             }
             ENDHLSL
         }

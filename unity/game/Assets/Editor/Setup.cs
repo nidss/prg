@@ -56,16 +56,17 @@ public static class Setup
         var sky = Keep(new Material(Shader.Find("Game/Sky")) { name = "sky" }, Mat + "sky.mat");
 
         foreach (var n in new[] { "Ground", "Water", "Air" }) Keep(new Material(Shader.Find("Game/" + n)) { name = n.ToLower() }, Mat + n.ToLower() + ".mat");
-        void Glow(string n, float shape, float dst) { var m = new Material(Shader.Find("Game/Glow")) { name = n }; m.SetFloat("_Shape", shape); m.SetFloat("_Dst", dst); Keep(m, Mat + n + ".mat"); }
-        Glow("glow", 0, 1); Glow("veil", 0, 10); Glow("spark", 1, 1); Glow("dome", 2, 1); Glow("column", 3, 1);
+        void Glow(string n, float shape, float dst, float src = 5) { var m = new Material(Shader.Find("Game/Glow")) { name = n }; m.SetFloat("_Shape", shape); m.SetFloat("_Dst", dst); m.SetFloat("_Src", src); Keep(m, Mat + n + ".mat"); }
+        Glow("glow", 0, 1); Glow("veil", 0, 10); Glow("spark", 1, 1); Glow("dome", 2, 1); Glow("column", 3, 1); Glow("puff", 7, 10, 1); Glow("flash", 8, 1);
         var panel = ScriptableObject.CreateInstance<PanelSettings>(); panel.name = "panel"; panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>("Assets/Resources/UI/theme.tss"); panel.scaleMode = PanelScaleMode.ScaleWithScreenSize; panel.referenceResolution = new Vector2Int(1440, 860); panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight; panel.match = .5f; Keep(panel, "Assets/Resources/UI/panel.asset");
 
         var p = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Resources/look.asset"); if (p) AssetDatabase.DeleteAsset("Assets/Resources/look.asset");
         p = ScriptableObject.CreateInstance<VolumeProfile>(); AssetDatabase.CreateAsset(p, "Assets/Resources/look.asset");
         T Add<T>() where T : VolumeComponent { var c = p.Add<T>(true); c.name = typeof(T).Name; AssetDatabase.AddObjectToAsset(c, p); return c; }
         var tone = Add<Tonemapping>(); tone.mode.value = TonemappingMode.Neutral;
-        var bloom = Add<Bloom>(); bloom.threshold.value = 1.05f; bloom.intensity.value = .35f; bloom.scatter.value = .62f;
-        var grade = Add<ColorAdjustments>(); grade.postExposure.value = .3f; grade.contrast.value = 12; grade.saturation.value = -5;
+        var bloom = Add<Bloom>(); bloom.threshold.value = 1.05f; bloom.intensity.value = .42f; bloom.scatter.value = .66f;
+        var grade = Add<ColorAdjustments>(); grade.postExposure.value = .3f; grade.contrast.value = 16; grade.saturation.value = 5;
+        var split = Add<SplitToning>(); split.shadows.value = new Color(.46f, .495f, .56f); split.highlights.value = new Color(.53f, .505f, .47f); split.balance.value = 8;   // cool shade, warm light
         var vig = Add<Vignette>(); vig.intensity.value = .2f; vig.smoothness.value = .5f;
         EditorUtility.SetDirty(p); AssetDatabase.SaveAssets();
 

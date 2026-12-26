@@ -14,6 +14,8 @@ TEXTURE2D_ARRAY(_Surfaces); SAMPLER(sampler_Surfaces);
 // The numbers are in Light.cs. A table written here would be copied for every single pixel.
 float4 _Kinds[20];
 
+// Weather: x shadows of clouds, y haze near the ground. Flares: short lights of blows and spells, place and reach, colour.
+TEXTURE2D(_Noise); SAMPLER(sampler_Noise); float4 _Weather, _FlareAt[4], _FlareIs[4]; half4 _Glare; float _Flares;
 half4 Pattern(float2 uv, float k) { return SAMPLE_TEXTURE2D_ARRAY(_Surfaces, sampler_Surfaces, uv, k); }
 
 // The pattern seen from three sides, for things that stand still in the world. Returns light and roughness, bends n.
@@ -44,7 +46,15 @@ half3 LightUp(float3 ws, float4 cs, half3 n, half3 albedo, half rough, half meta
     else if (kind == 5) { half3 h = normalize(sun.direction + i.viewDirectionWS); half up = normalize(cross(cross(smoothN, half3(0, 1, 0)) + 1e-4, smoothN)).y; half t = dot(h, normalize(half3(0, 1, 0) - smoothN * smoothN.y * .9 + n * .35)); c += albedo * lit * shade * pow(saturate(1 - t * t), 26) * .35 * saturate(l + .3); }
     else if (kind == 10 || kind == 16) c += albedo * half3(1.1, 1.25, .5) * lit * shade * pow(saturate(dot(-i.viewDirectionWS, normalize(sun.direction + n * .3))), 3) * .7;                   // sun through leaves
     else if (kind == 14) c += albedo * (lit * (.3 * shade + .06) * (pow(saturate(dot(-i.viewDirectionWS, sun.direction) * .5 + .5), 2) + .35) + i.bakedGI * (.35 + pow(1 - v, 2)));                 // light inside jelly
+    half cloud = smoothstep(.53, .72, SAMPLE_TEXTURE2D(_Noise, sampler_Noise, ws.xz * .0085 + _Time.y * float2(.0055, .0024)).r) * _Weather.x; c *= lerp(1, half3(.62, .69, .82), cloud * (.25 + .75 * shade));
+    UNITY_BRANCH if (_Flares > 0) for (int f = 0; f < 4; f++) { float3 d = _FlareAt[f].xyz - ws; half near = saturate(1 - dot(d, d) * _FlareAt[f].w); c += (albedo + .03) * _FlareIs[f].rgb * (near * near * saturate(dot(n, normalize(d)) * .65 + .35)); }
     return c + glow;
 }
-half3 Fogged(half3 c, float4 cs) { return BlendDistanceFog(c, cs).rgb; }
+half Gust(float2 p) { return SAMPLE_TEXTURE2D(_Noise, sampler_Noise, p * .021 - _Time.y * float2(.05, .022)).r; }   // wind over the grass
+// Haze lies low and thickens with distance; towards the sun it glows.
+half3 Fogged(half3 c, float4 cs, float3 ws)
+{
+    float3 v = ws - _WorldSpaceCameraPos; float d = length(v); half s = saturate(dot(v / max(d, .01), _MainLightPosition.xyz)); s *= s * s; half h = _Weather.y * .16 * (1 - exp(-max(0, d - 9) * .016)) * exp(-max(0, ws.y) * .16);
+    half3 far = unity_FogColor.rgb; return BlendDistanceFog(lerp(c, far, h), cs).rgb + (BlendDistanceFog(half3(0, 0, 0), cs).rgb + far * h) * _Glare.rgb * s;
+}
 #endif

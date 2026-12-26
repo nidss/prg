@@ -5,7 +5,7 @@ using UnityEngine.Rendering.Universal;
 /// Sun, sky, haze and the camera that sees them.
 public static class Light
 {
-    public static readonly Vector3 Sun = new(44, 32, 0);
+    public static readonly Vector3 Sun = new(38, 34, 0);
     static Color Hex(string s) => Data.Hex(s);
     /// For each material: size of one tile in metres, how deep its pattern is, how rough and how metallic it is.
     static readonly Vector4[] Kinds = {
@@ -33,18 +33,34 @@ public static class Light
     /// Goldport's light was set by hand; the other towns make theirs from a few colours.
     public static UnityEngine.Light Daylight(Data.Look look = null)
     {
-        Shader.SetGlobalVectorArray("_Kinds", Kinds); var go = new GameObject("Sun"); go.transform.eulerAngles = Sun; var l = go.AddComponent<UnityEngine.Light>(); l.type = LightType.Directional; l.color = new Color(1f, .93f, .82f); l.intensity = 2.5f; l.shadows = LightShadows.Soft; l.shadowStrength = .93f; go.AddComponent<UniversalAdditionalLightData>();
+        Shader.SetGlobalVectorArray("_Kinds", Kinds); var go = new GameObject("Sun"); go.transform.eulerAngles = Sun; var l = go.AddComponent<UnityEngine.Light>(); l.type = LightType.Directional; l.color = new Color(1f, .92f, .78f); l.intensity = 3.35f; l.shadows = LightShadows.Soft; l.shadowStrength = .93f; go.AddComponent<UniversalAdditionalLightData>();
         RenderSettings.sun = l; RenderSettings.skybox = look == null ? Resources.Load<Material>("Materials/sky") : new Material(Resources.Load<Material>("Materials/sky")); RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = new Color(.62f, .74f, .94f) * .95f; RenderSettings.ambientEquatorColor = new Color(.62f, .62f, .6f) * .8f; RenderSettings.ambientGroundColor = new Color(.38f, .34f, .28f) * .75f;
+        RenderSettings.ambientSkyColor = new Color(.58f, .72f, .97f) * .92f; RenderSettings.ambientEquatorColor = new Color(.6f, .62f, .64f) * .7f; RenderSettings.ambientGroundColor = new Color(.38f, .34f, .28f) * .75f;
         RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom; RenderSettings.customReflectionTexture = Mirror(look); RenderSettings.reflectionIntensity = .9f;
         RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared; RenderSettings.fogDensity = .0045f; RenderSettings.fogColor = new Color(.69f, .81f, .92f);
-        if (look != null) Turn(look, l); var v = new GameObject("Look").AddComponent<Volume>(); v.isGlobal = true; v.sharedProfile = Resources.Load<VolumeProfile>("look"); return l;
+        if (look != null) Turn(look, l); Shader.SetGlobalTexture("_Noise", Noise); Weather(true); Shader.SetGlobalVector("_Glare", (Vector4)(l.color.linear * .42f)); Shader.SetGlobalFloat("_Flares", 0); var v = new GameObject("Look").AddComponent<Volume>(); v.isGlobal = true; v.sharedProfile = Resources.Load<VolumeProfile>("look"); return l;
+    }
+
+    /// Shadows of clouds and haze near the ground. Not for portraits and maps.
+    public static void Weather(bool on) => Shader.SetGlobalVector("_Weather", on ? new Vector4(1, 1, 0, 0) : Vector4.zero);
+
+    /// Four kinds of cloudiness, coarse to fine, that repeat without a seam: for clouds, wind, water, smoke and fire.
+    static Texture2D noise; static Texture2D Noise
+    {
+        get
+        {
+            if (noise) return noise; const int n = 128; var r = new System.Random(7); var dots = new float[4096]; for (int i = 0; i < dots.Length; i++) dots[i] = (float)r.NextDouble(); var c = new Color32[n * n];
+            float At(float x, float y, int cells, int seed) { int i = (int)x, j = (int)y; float u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); float D(int a, int b) => dots[((a % cells) * 57 + (b % cells) * 131 + seed) & 4095]; return Mathf.Lerp(Mathf.Lerp(D(i, j), D(i + 1, j), u), Mathf.Lerp(D(i, j + 1), D(i + 1, j + 1), u), v); }
+            byte Mix(int x, int y, int cells, int seed) { float s = 0, a = .5f, all = 0; for (int o = 0; o < 4 && cells << o <= n / 2; o++, a *= .5f) { s += a * At(x / (float)n * (cells << o), y / (float)n * (cells << o), cells << o, seed + o * 977); all += a; } return (byte)(Mathf.Clamp01((s / all - .5f) * 1.5f + .5f) * 255); }
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) c[y * n + x] = new Color32(Mix(x, y, 4, 11), Mix(x, y, 8, 301), Mix(x, y, 16, 1501), Mix(x, y, 32, 2203));
+            noise = new Texture2D(n, n, TextureFormat.RGBA32, true, true) { name = "noise", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear }; noise.SetPixels32(c); noise.Apply(true, true); return noise;
+        }
     }
 
     static void Turn(Data.Look look, UnityEngine.Light sun)
     {
-        var s = look.sky; Color low = Hex(s.low), high = Hex(s.high), up = Hex(s.up), down = Hex(s.down); sun.color = Color.Lerp(Color.white, Hex(s.sun), .65f); sun.intensity = 2.5f * s.power / 2.8f; float k = s.fill / 2.1f;
-        RenderSettings.ambientSkyColor = Color.Lerp(up, high, .3f) * .84f * k; RenderSettings.ambientEquatorColor = Color.Lerp(up, down, .5f) * .7f * k; RenderSettings.ambientGroundColor = down * .5f * k; RenderSettings.fogColor = Color.Lerp(Hex(s.fog), low, .4f); RenderSettings.fogDensity = .0045f * 175 / s.far;
+        var s = look.sky; Color low = Hex(s.low), high = Hex(s.high), up = Hex(s.up), down = Hex(s.down); sun.color = Color.Lerp(Color.white, Hex(s.sun), .65f); sun.intensity = 3.25f * s.power / 2.8f; float k = s.fill / 2.1f;
+        RenderSettings.ambientSkyColor = Color.Lerp(up, high, .3f) * .84f * k; RenderSettings.ambientEquatorColor = Color.Lerp(up, down, .5f) * .63f * k; RenderSettings.ambientGroundColor = down * .5f * k; RenderSettings.fogColor = Color.Lerp(Hex(s.fog), low, .4f); RenderSettings.fogDensity = .0045f * 175 / s.far;
         var m = RenderSettings.skybox; m.SetColor("_Low", low); m.SetColor("_Mid", Color.Lerp(low, high, .6f)); Color.RGBToHSV(high, out var h, out var c, out var v); m.SetColor("_Top", Color.HSVToRGB(h, Mathf.Min(1, c * 1.15f), v * .72f)); m.SetColor("_Lit", Color.Lerp(Color.white, Hex(s.sun), .7f) * Color.Lerp(low, Color.white, .6f)); m.SetColor("_Shade", Color.Lerp(low, high, .45f)); m.SetFloat("_Cloud", s.far < 150 ? .62f : .46f);
     }
 

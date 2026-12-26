@@ -20,8 +20,8 @@ Shader "Game/Sky"
             half4 F(O i) : SV_Target
             {
                 float3 d = normalize(i.d); float y = max(d.y, 0); half3 c = lerp(_Low.rgb, _Mid.rgb, smoothstep(0, .22, y)); c = lerp(c, _Top.rgb, smoothstep(.12, .85, y));
-                Light l = GetMainLight(); float s = saturate(dot(d, l.direction)); c += l.color * (pow(s, 900) * 4 + pow(s, 40) * .12 + pow(s, 6) * .07);
-                if (d.y > .015) { float2 p = d.xz / (d.y + .16) * 1.5 + _Time.y * .004; float a = B(p), b = B(p + l.direction.xz * .09); float m = smoothstep(1 - _Cloud * .95, 1.25 - _Cloud * .75, a * 1.35) * smoothstep(.015, .16, d.y); half3 w = lerp(_Shade.rgb, _Lit.rgb, saturate(.6 + (a - b) * 5)); c = lerp(c, w, m * .88); }
+                Light l = GetMainLight(); float s = saturate(dot(d, l.direction)); c += l.color * (pow(s, 1400) * 6 + pow(s, 90) * .22 + pow(s, 12) * .12 + pow(s, 3) * .05 * (1 - y));
+                if (d.y > .015) { float2 p = d.xz / (d.y + .16) * 1.5 + _Time.y * .004; float a = B(p), b = B(p + l.direction.xz * .09); float m = smoothstep(1 - _Cloud * .95, 1.25 - _Cloud * .75, a * 1.35) * smoothstep(.015, .16, d.y); half3 w = lerp(_Shade.rgb, _Lit.rgb, saturate(.6 + (a - b) * 5)); w += l.color * pow(s, 10) * .3 * (1 - m); c = lerp(c, w, m * .9); }
                 return half4(c, 1);
             }
             ENDHLSL

@@ -265,7 +265,7 @@ public class UI
     V title; string pick; bool making; static string job = "knight", named = "";
     public void Title(Action<Hero, string, string> enter)
     {
-        title?.RemoveFromHierarchy(); title = Box(root, "title", true); var slots = Saves.All(); if (slots.Count == 0) making = true; Text(title, "AI Quest", "logo", true); Text(title, Zone.name, "under"); var l = Box(title, "tongue"); foreach (var (id, n) in new[] { ("th", "ไทย"), ("en", "EN") }) On(Text(l, n, id == Lang ? "chip on" : "chip"), () => { if (id != Lang) Main.Language(); });
+        title?.RemoveFromHierarchy(); title = Box(root, "title", true); var slots = Saves.All(); if (slots.Count == 0) making = true; Text(title, "Prior Squad Quest", "logo", true); Text(title, Zone.name, "under"); var l = Box(title, "tongue"); foreach (var (id, n) in new[] { ("th", "ไทย"), ("en", "EN") }) On(Text(l, n, id == Lang ? "chip on" : "chip"), () => { if (id != Lang) Main.Language(); });
         if (making)
         {
             Text(title, T("Monsters made of AI mistakes have overrun the north. Make a hero and find out what went wrong.")).style.marginBottom = 12; Text(title, T("What is your name?"), "gold", true); var f = new TextField { maxLength = 14 }; f.AddToClassList("field"); f.textEdition.placeholder = T("Hero"); title.Add(f); f.value = named; f.RegisterValueChangedCallback(e => named = e.newValue);

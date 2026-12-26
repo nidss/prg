@@ -110,7 +110,7 @@ public partial class Game
     {
         if (m.dead) return; bool crit = always || R.value < (s.job == "shadow" ? .26f : .13f); hide = 0; if (sure) { sure = false; k *= 2; } if (s.job == "brawler" && ++blows % 6 == 0) { k *= 2; c = Color.white; } if (s.job == "ranger" && Unit.Flat(m.pos, me.pos) > 6) k *= 1.15f; float n = Now.atk * k * R.Range(.87f, 1.13f) * (crit ? 1.8f : 1);
         if (m.shield) { ui.Number(m.Head, T("Immune"), "dull"); fx.Spark(m.Chest, Amber, new Fx.O { n = 6 }); Sound.Play("no"); return; }
-        if (m.stun > 0) n *= 1.35f; n = Mathf.Max(1, Mathf.Round(n)); m.hp -= n; m.Puppet.Hurt(); fight = 6; ui.Number(m.Head, n + (crit ? "!" : ""), crit ? "crit" : "dealt"); fx.Spark(m.Chest, c, new Fx.O { n = crit ? 22 : 11, speed = crit ? 5 : 3.4f }); Sound.Play("hit"); if (crit || k > 1.5f) Main.Shake(k > 2.5f ? .3f : .12f);
+        if (m.stun > 0) n *= 1.35f; n = Mathf.Max(1, Mathf.Round(n)); m.hp -= n; m.Puppet.Hurt(); fight = 6; ui.Number(m.Head, n + (crit ? "!" : ""), crit ? "crit" : "dealt"); fx.Flash(m.Chest, c, crit ? 2.3f : 1.5f); fx.Lit(m.Chest, c, crit ? 4 : 2.8f, .25f, crit ? 2 : 1.2f); fx.Spark(m.Chest, c, new Fx.O { n = crit ? 22 : 11, speed = crit ? 7 : 5, size = .17f }); Sound.Play("hit"); if (crit || k > 1.5f) Main.Shake(k > 2.5f ? .3f : .12f);
         if (!m.back) m.foe = me; if (!m.Puppet.Busy && !m.spec.boss) m.Puppet.Act("hit"); if (m.hp <= 0) { Kill(m, true); return; }
         if (m.spec.boss && m.steps < 2 && m.hp / m.max < (m.steps == 0 ? .7f : .35f)) Raise(m);
     }
@@ -283,7 +283,7 @@ public partial class Game
         else if (m.foe != null)
         {
             var f = m.foe; float d = Unit.Flat(f.pos, m.pos), hit = sp.range + f.size * .5f;
-            if (sp.boss && (m.stomp -= dt) < 0 && d < 11 && !p.Busy) { m.stomp = 7.5f; m.wait = 1.7f; var at = f.pos; fx.Warn(at, 3.6f, 1.15f, Hex("#ff3b2e")); p.Act("roar", 1.4f); Sound.Play("roar", .7f); After(1.15f, () => { if (m.dead || m.shield) return; fx.Ring(at, 5, Hex("#ff7a3c"), .5f); fx.Spark(at + Vector3.up * .3f, Hex("#ff9d4c"), new Fx.O { n = 40, speed = 6, up = 4, size = .4f }); Sound.Play("hit"); Main.Shake(.3f); if (Unit.Flat(me.pos, at) < 3.7f) Harm(sp.atk * 1.7f, m); }); }
+            if (sp.boss && (m.stomp -= dt) < 0 && d < 11 && !p.Busy) { m.stomp = 7.5f; m.wait = 1.7f; var at = f.pos; fx.Warn(at, 3.6f, 1.15f, Hex("#ff3b2e")); p.Act("roar", 1.4f); Sound.Play("roar", .7f); After(1.15f, () => { if (m.dead || m.shield) return; fx.Ring(at, 5, Hex("#ff7a3c"), .5f); fx.Dust(at, 4, 14, 1.4f); fx.Scar(at, 2.8f, new Color(.08f, .06f, .05f, .6f)); fx.Spark(at + Vector3.up * .3f, Hex("#ff9d4c"), new Fx.O { n = 40, speed = 6, up = 4, size = .4f }); Sound.Play("hit"); Main.Shake(.3f); if (Unit.Flat(me.pos, at) < 3.7f) Harm(sp.atk * 1.7f, m); }); }
             else if (d > hit) { if (m.wait <= 0) goal = f.pos; }
             else if (m.next <= 0 && !p.Busy && m.wait <= 0) { m.next = sp.every; p.Act("attack"); After(p.Length("attack") * .5f, () => { if (m.dead || m.stun > 0 || m.shield || f.dead || Unit.Flat(f.pos, m.pos) >= hit + .7f) return; if (f == me) Harm(sp.atk, m); else { f.hp -= sp.atk; f.Puppet.Hurt(); } }); }
             m.Look(f.pos);

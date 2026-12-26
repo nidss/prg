@@ -71,10 +71,16 @@ Shader "Game/Surface"
                 #endif
                 half3 c = i.c.rgb * _Tint.rgb * lerp(1, q.x * 2, k == 13 || k == 12 ? 0 : k == 1 ? .25 : k == 5 ? .5 : .8);
                 if (k == 1) c = lerp(c, dot(c, .333) * half3(1.42, 1.0, .74), .34) * 1.1;
+                #if defined(_ALLSIDES)
+                if (k == 16 || k == 10) c *= lerp(.8, 1.2, Gust(i.ws.xz));
+                #endif
                 half r = saturate(kind.z + (q.y - .5) * .45 * (k != 13)); half ao = k == 1 || k == 13 ? 1 : saturate(.75 + q.x * .5);
                 half3 glow = i.c.rgb * i.made.y * _Glow; half3 o = LightUp(i.ws, i.cs, n, saturate(c) * (1 - .75 * i.made.y), r, kind.w * (1 - i.made.y), ao, glow, k, flat);
+                #if !defined(_ALLSIDES)
+                if (k != 13) { half away = 1 - saturate(dot(flat, GetWorldSpaceNormalizeViewDir(i.ws))); o += away * away * away * saturate(flat.y * .5 + .65) * SampleSH(half3(0, 1, 0)) * (.1 + c * .8); }   // the sky around the edge of living things
+                #endif
                 o = lerp(o, _Flash.rgb, _Flash.a * (.45 + .55 * pow(1 - saturate(dot(flat, GetWorldSpaceNormalizeViewDir(i.ws))), 2)));
-                return half4(Fogged(o, i.cs), 1);
+                return half4(Fogged(o, i.cs, i.ws), 1);
             }
             ENDHLSL
         }

@@ -1,6 +1,8 @@
 using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
@@ -8,7 +10,7 @@ using UnityEngine.UIElements;
 public class Main : MonoBehaviour
 {
     public static Main It; static string resume; static (Hero h, string hero, string own, bool gate)? coming; public Game game; public UI ui; public Camera cam; World world; Fx fx; UnityEngine.Light sun;
-    public float yaw, pitch = 24, far = 7.6f; float giant, now = 7.6f, titleK = 1, shake; Vector3 focus; bool turning, title = true; Vector2 grab; Texture2D arrow, sword, talk; string over = ""; float look;
+    public float yaw, pitch = 24, far = 7.6f; float giant, now = 7.6f, titleK = 1, shake; Vector3 focus; bool turning, title = true; Vector2 grab; Volume soft; Texture2D arrow, sword, talk; string over = ""; float look;
 
     public static void Shake(float k) { if (It) It.shake = Mathf.Max(It.shake, k); }
     public static void Language() { PlayerPrefs.SetString("lang", Data.Lang == "th" ? "en" : "th"); if (It.game.started) { It.game.Save(); Restart(It.game.own); } else Restart(null); }
@@ -38,7 +40,7 @@ public class Main : MonoBehaviour
     /// The land from above, for the maps.
     Texture Picture()
     {
-        var c = new GameObject("Map").AddComponent<Camera>(); c.orthographic = true; c.orthographicSize = 141; c.aspect = 230f / 282; c.transform.SetPositionAndRotation(new Vector3(0, 120, 19), Quaternion.Euler(90, 0, 0)); c.farClipPlane = 200; c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = new Color(.3f, .42f, .34f); var rt = new RenderTexture(1150, 1410, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { useMipMap = true, autoGenerateMips = true, filterMode = FilterMode.Trilinear }; bool fog = RenderSettings.fog; RenderSettings.fog = false; c.targetTexture = rt; world.Draw(Vector3.zero, c); c.Render(); c.targetTexture = null; RenderSettings.fog = fog; Destroy(c.gameObject); return rt;
+        var c = new GameObject("Map").AddComponent<Camera>(); c.orthographic = true; c.orthographicSize = 141; c.aspect = 230f / 282; c.transform.SetPositionAndRotation(new Vector3(0, 120, 19), Quaternion.Euler(90, 0, 0)); c.farClipPlane = 200; c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = new Color(.3f, .42f, .34f); var rt = new RenderTexture(1150, 1410, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { useMipMap = true, autoGenerateMips = true, filterMode = FilterMode.Trilinear }; bool fog = RenderSettings.fog; RenderSettings.fog = false; Light.Weather(false); c.targetTexture = rt; world.Draw(Vector3.zero, c); c.Render(); c.targetTexture = null; Light.Weather(true); RenderSettings.fog = fog; Destroy(c.gameObject); return rt;
     }
     void Point(string what) { if (what == over && Time.frameCount > 1) return; over = what; var t = what == "mob" ? sword : what == "npc" ? talk : arrow; UnityEngine.Cursor.SetCursor(t, what == "" ? new Vector2(4, 3) : new Vector2(3, 3), CursorMode.Auto); }
 
@@ -100,6 +102,7 @@ public class Main : MonoBehaviour
         bool big = !title && game.target is MobUnit { dead: false } b0 && b0.spec.boss && Unit.Flat(b0.pos, p) < 20; giant += ((big ? 1 : 0) - giant) * Mathf.Min(1, dt * 2.5f);   // stand back from a boss
         float k = titleK, up = Mathf.Lerp(1.15f + giant * .75f, .8f, k), want = Mathf.Lerp(Mathf.Lerp(far, Mathf.Max(far, 11.5f), giant), 3.6f, k); var q = Quaternion.Euler(Mathf.Lerp(pitch, 5, k), yaw + k * 196, 0); var back = q * Vector3.back; var mid = focus + Vector3.up * up; float d = want; for (float t = 1; t < want; t += .25f) { var e = mid + back * t; if (world.Height(e.x, e.z) + .3f > e.y) { d = Mathf.Max(1.4f, t - .4f); break; } } if (Physics.SphereCast(mid, .28f, back, out var wall, want)) d = Mathf.Min(d, Mathf.Max(1.4f, wall.distance));
         now += (d - now) * Mathf.Min(1, dt * (d < now ? 16 : 4)); var eye = mid + back * now; eye.y = Mathf.Max(eye.y, world.Height(eye.x, eye.z) + .25f); shake = Mathf.Max(0, shake - dt * 1.4f); eye += Random.insideUnitSphere * shake * shake * .5f; cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(mid - eye)); cam.ResetProjectionMatrix(); if (k > 0) { var m = cam.projectionMatrix; m.m02 -= .34f * k; cam.projectionMatrix = m; }
+        if (!soft) { soft = new GameObject("Soft distance").AddComponent<Volume>(); soft.priority = 1; var far = soft.profile.Add<DepthOfField>(true); far.mode.value = DepthOfFieldMode.Gaussian; far.gaussianStart.value = 6; far.gaussianEnd.value = 30; far.gaussianMaxRadius.value = .8f; } soft.weight = k; soft.enabled = k > .02f;   // the town behind the hero on the title
         sun.transform.eulerAngles = Light.Sun + Vector3.up * (190 * k); Shader.SetGlobalVector("_Hero", new Vector4(p.x, p.y + .8f, p.z, title ? 0 : 1)); world.Tick(eye, p + Vector3.up * .8f); ui.Frame(dt, cam);
     }
     void OnApplicationQuit() { if (game?.started == true) game.Save(); }

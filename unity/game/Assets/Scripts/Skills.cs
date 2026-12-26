@@ -44,22 +44,22 @@ public partial class Game
             // --- swordsman
             case "bash": p.Strike(1); swing = .6f; After(.24f, () => { fx.Slash(me.pos, me.want, c, 2.3f); Hit(m, 1.8f, c); Stun(m, 1.5f); fx.Spark(m.Chest, Hex("#fff0b0"), new Fx.O { n = 26, speed = 6, size = .35f }); }); break;
             case "cleave": p.Act("spin", 1.1f); swing = .65f; After(.22f, () => { fx.Slash(me.pos, me.want, c, 3.5f, .3f); fx.Slash(me.pos, me.want, Color.white, 2.5f, .3f); foreach (var o in Before(3.6f, 1.35f)) { Hit(o, 1.7f, c); target ??= o; } }); break;
-            case "guard": p.Act("cast", 1.2f); swing = .5f; Mend(.2f, c); if (guardFor <= 0) fx.Dome(() => me.pos + Vector3.up * .75f, c, () => guardFor > 0 && guard > 0); guard = Mathf.Round(Now.hp * .35f); guardFor = 8; break;
-            case "judge": Leap(at, .42f, m.size + 1.1f, 2.2f); p.Act("attack", .9f); swing = .8f; safe = .5f; fx.Ring(at, 4.2f, c, .5f); fx.Sword(at, c, .44f, () => { Main.Shake(.35f); foreach (var o in Around(at, 4.3f)) { Hit(o, 3.3f, c); Stun(o, .8f); } }); break;
+            case "guard": p.Act("cast", 1.2f); fx.Ring(from, 2.2f, c, .5f); swing = .5f; Mend(.2f, c); if (guardFor <= 0) fx.Dome(() => me.pos + Vector3.up * .75f, c, () => guardFor > 0 && guard > 0); guard = Mathf.Round(Now.hp * .35f); guardFor = 8; break;
+            case "judge": Leap(at, .42f, m.size + 1.1f, 2.2f); p.Act("attack", .9f); swing = .8f; safe = .5f; fx.Sword(at, c, .44f, () => { Main.Shake(.35f); foreach (var o in Around(at, 4.3f)) { Hit(o, 3.3f, c); Stun(o, .8f); } }); break;
             // --- fighter
             case "combo":
                 swing = .85f; for (int i = 0; i < 4; i++) { int n = i; After(.05f + i * .18f, () => { if (m.dead || me.dead) return; me.Look(m.pos); p.Strike(1.7f); After(.09f, () => { fx.Slash(me.pos, me.want + (n % 2 == 0 ? .35f : -.35f), c, 1.35f, .16f); Hit(m, .52f, c); if (n == 3) Shove(m, 1.4f); }); }); } break;
             case "quake":
-                p.Act("spin", 1.2f); swing = .7f; After(.3f, () => { Main.Shake(.3f); fx.Ring(from, 5, c, .5f); fx.Ring(from, 3.4f, Color.white, .35f); for (int i = 0; i < 10; i++) fx.Spark(w.On(from + To(i * .628f, 2.6f)) + Vector3.up * .2f, new Color(.5f, .38f, .26f), new Fx.O { n = 6, up = 4.5f, speed = 1.5f, size = .4f }); foreach (var o in Around(from, 3.9f)) { Hit(o, 1.35f, c); Stun(o, .9f); Shove(o, 1.8f); target ??= o; } }); break;
-            case "breath": p.Act("cheer", 1.6f); swing = .4f; Mend(.35f, c); haste = 8; break;
+                p.Act("spin", 1.2f); swing = .7f; After(.3f, () => { Main.Shake(.3f); fx.Ring(from, 5, c, .5f); fx.Ring(from, 3.4f, Color.white, .35f); fx.Dust(from, 4.5f, 20, 1.5f); fx.Scar(from, 3.4f, new Color(.09f, .065f, .045f, .65f)); fx.Flash(from + Vector3.up * .3f, c, 4, .2f); for (int i = 0; i < 10; i++) fx.Spark(w.On(from + To(i * .628f, 2.2f)) + Vector3.up * .2f, c, new Fx.O { n = 4, up = 6, speed = 2, size = .2f }); foreach (var o in Around(from, 3.9f)) { Hit(o, 1.35f, c); Stun(o, .9f); Shove(o, 1.8f); target ??= o; } }); break;
+            case "breath": p.Act("cheer", 1.6f); swing = .4f; Mend(.35f, c); fx.Ring(from, 2.6f, c, .6f); haste = 8; break;
             case "push":
                 Leap(at, .24f, m.size + .7f, 0); p.Strike(1.1f); swing = .7f; safe = .35f; for (int i = 1; i < 8; i++) fx.Spark(Vector3.Lerp(from, at, i / 8f) + Vector3.up * .7f, c, new Fx.O { n = 6, speed = 1.6f, up = .6f, size = .35f, life = .4f, fall = 0 });
-                After(.26f, () => { var q = m.pos; Main.Shake(.3f); fx.Ring(q, 4.4f, c, .45f); fx.Slash(me.pos, me.want, c, 2.6f); foreach (var o in Around(q, 3.6f)) if (o != m) { Hit(o, 1.3f, c); Shove(o, 1.8f); } Hit(m, 3, c); Shove(m, 2.2f); }); break;
+                After(.26f, () => { var q = m.pos; Main.Shake(.3f); fx.Ring(q, 4.4f, c, .45f); fx.Flash(m.Chest, c, 4, .2f); fx.Cloud(m.Chest, c, 0, 7, 1.3f, 2.4f, .5f, .4f); fx.Dust(q, 3, 10); fx.Slash(me.pos, me.want, c, 2.6f); foreach (var o in Around(q, 3.6f)) if (o != m) { Hit(o, 1.3f, c); Shove(o, 1.8f); } Hit(m, 3, c); Shove(m, 2.2f); }); break;
             // --- witch
-            case "bolts": p.Strike(1); swing = .6f; for (int i = 0; i < 3; i++) { int n = i; After(.16f + i * .13f, () => { var side = To(me.want + Mathf.PI / 2, (n - 1) * .5f); fx.Shoot(me.Chest + side + Vector3.up * .5f, () => m.Chest, c, () => Hit(m, .68f, c), 1.4f); }); } break;
-            case "frost": p.Act("cast", 1.3f); swing = .6f; fx.Ring(at, 3.6f, c, .6f); After(.28f, () => { fx.Ice(at, 3.2f); Sound.Play("hit"); foreach (var o in Around(at, 3.7f)) { Hit(o, 1.25f, c); Slow(o, 4); } }); break;
+            case "bolts": p.Strike(1); swing = .6f; fx.Circle(from, 1.2f, c, .8f); for (int i = 0; i < 3; i++) { int n = i; After(.16f + i * .13f, () => { var side = To(me.want + Mathf.PI / 2, (n - 1) * .5f); fx.Shoot(me.Chest + side + Vector3.up * .5f, () => m.Chest, c, () => Hit(m, .68f, c), 1.4f); }); } break;
+            case "frost": p.Act("cast", 1.3f); swing = .6f; fx.Circle(at, 3.6f, c, .8f); fx.Circle(from, 1.2f, c, .8f); After(.28f, () => { fx.Ice(at, 3.2f); Sound.Play("hit"); foreach (var o in Around(at, 3.7f)) { Hit(o, 1.25f, c); Slow(o, 4); } }); break;
             case "cache": p.Act("cast", 1.2f); swing = .5f; Mend(.3f, c); { float n = Mathf.Round(Now.mp * .25f); s.mp = Mathf.Min(Now.mp, s.mp + n); ui.Number(me.Head + Vector3.up * .35f, "+" + n + " MP", "mana"); } break;
-            case "meteor": p.Act("cast"); swing = .7f; fx.Warn(at, 4.4f, .7f, c); for (int i = 0; i < 5; i++) { var q = at + To(i * 2.4f + .5f, i > 0 ? 1.9f : 0); After(.25f + i * .2f, () => fx.Meteor(q, c, () => { Sound.Play("hit"); foreach (var o in Around(q, 3.3f)) Hit(o, .8f, c); })); } break;
+            case "meteor": p.Act("cast"); swing = .7f; fx.Circle(at, 4.4f, c, 1.5f); fx.Circle(from, 1.2f, c, .9f); for (int i = 0; i < 5; i++) { var q = at + To(i * 2.4f + .5f, i > 0 ? 1.9f : 0); After(.25f + i * .2f, () => fx.Meteor(q, c, () => { Sound.Play("hit"); foreach (var o in Around(q, 3.3f)) Hit(o, .8f, c); })); } break;
             // --- shadow
             case "backdoor":
             {
@@ -76,12 +76,12 @@ public partial class Game
             case "volley": p.Strike(1); swing = .65f; { var list = Around(from, 13).Where(o => o != m).OrderBy(o => Unit.Flat(o.pos, from)).Prepend(m).Take(5).ToList(); After(.24f, () => { for (int i = 0; i < list.Count; i++) { var o = list[i]; After(i * .04f, () => Fly(o, 1.25f, c, 1.2f)); } }); } break;
             case "rollback": { float a = target != null ? Way(target.pos, from) : me.face + Mathf.PI; fx.Puff(from, c); Leap(from + To(a, 6), .36f, 0, 1.1f, true); safe = .4f; swing = .3f; Mend(.3f, c); swift = 5; break; }
             case "rain":
-                p.Strike(.9f); swing = .6f; fx.Warn(at, 4, .5f, c); for (int i = 0; i < 7; i++) After(.4f + i * .42f, () => { for (int j = 0; j < 9; j++) fx.Fall(at + To(R.value * 6.28f, Mathf.Sqrt(R.value) * 3.8f), c, R.value * .25f); After(.2f, () => { foreach (var o in Around(at, 4)) Hit(o, .52f, c); }); }); break;
+                p.Strike(.9f); swing = .6f; fx.Circle(at, 4, c, 3.6f); for (int i = 0; i < 7; i++) After(.4f + i * .42f, () => { for (int j = 0; j < 9; j++) fx.Fall(at + To(R.value * 6.28f, Mathf.Sqrt(R.value) * 3.8f), c, R.value * .25f); After(.2f, () => { foreach (var o in Around(at, 4)) Hit(o, .52f, c); }); }); break;
             // --- newcomer
             case "slash": p.Strike(1.1f); swing = .6f; After(.2f, () => { fx.Slash(me.pos, me.want, c, 2.2f); if (string.IsNullOrEmpty(Now.shot)) Hit(m, 1.9f, c); else Fly(m, 1.9f, c); }); break;
             case "spin": p.Act("spin"); swing = .7f; foreach (var t in new[] { .2f, .48f }) After(t, () => { fx.Slash(me.pos, me.face, c, 2.9f, .26f); fx.Slash(me.pos, me.face + Mathf.PI, c, 2.9f, .26f); foreach (var o in Around(me.pos, 3.2f)) { Hit(o, .7f, c); target ??= o; } }); break;
             case "heal": p.Act("cast", 1.2f); swing = .5f; Mend(.4f, c); break;
-            case "nova": p.Act("cast", 1.2f); swing = .6f; fx.Ring(at, 4, c, .8f); After(.3f, () => fx.Meteor(at, c, () => { Sound.Play("hit"); foreach (var o in Around(at, 4.4f)) Hit(o, 3.2f, c); }, 1.7f)); break;
+            case "nova": p.Act("cast", 1.2f); swing = .6f; fx.Circle(at, 4, c, 1); fx.Circle(from, 1.2f, c, .9f); After(.3f, () => fx.Meteor(at, c, () => { Sound.Play("hit"); foreach (var o in Around(at, 4.4f)) Hit(o, 3.2f, c); }, 1.7f)); break;
         }
     }
 }
